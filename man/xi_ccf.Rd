@@ -40,3 +40,25 @@ An S3 object of class \code{xi_ccf}.
 Computes the directional Chatterjee's Xi coefficient between two time series
 across multiple lags, with Family-Wise Error Rate (FWER) control.
 }
+\details{
+\strong{MIAAFT Null Hypothesis:} Statistical significance is evaluated against
+phase-difference-preserving Multivariate IAAFT (MIAAFT) surrogates
+(Schreiber & Schmitz, 2000), which preserve each series' marginal distribution,
+auto-spectrum, and linear cross-spectrum (all lagged linear cross-correlations)
+while destroying higher-order nonlinear dependence.
+
+\strong{Dual-Family FWER Control:} To avoid the Lag-0 Masking Effect,
+contemporaneous tests (\code{Lag == 0}) and temporal propagation tests
+(\code{Lag > 0}) are controlled as two separate max-statistic families, each
+at level \code{sig_level}. When simultaneous claims are made across both
+families, the combined family-wise error rate is bounded above by
+\code{2 * sig_level}. Users requiring strict overall FWER control at level
+\eqn{\alpha} across both families simultaneously should specify
+\code{sig_level = alpha / 2}.
+
+\strong{Tie Handling:} Each directional \code{xi_coefficient()} uses
+Chatterjee's (2021) general tie-aware formula for the response series and the
+exact analytical expectation over all uniform random tie-breakings of the
+predictor series, eliminating autocorrelation-induced tie inflation and
+discrete-response underestimation.
+}

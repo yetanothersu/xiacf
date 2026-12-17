@@ -14,6 +14,20 @@ surrogate_iaaft_cpp <- function(x, n_surr, max_iter = 100L) {
     .Call(`_xiacf_surrogate_iaaft_cpp`, x, n_surr, max_iter)
 }
 
+#' Generate a Single MIAAFT Surrogate (Internal)
+#'
+#' Internal helper returning a single (N x p) MIAAFT surrogate matrix for unit
+#' testing cross-spectrum and phase-difference preservation without allocating
+#' large multi-surrogate 3D arrays.
+#'
+#' @param X A numeric matrix (N x p).
+#' @param max_iter Maximum iterations for MIAAFT.
+#' @return A single surrogate matrix (N x p).
+#' @noRd
+miaaft_single_cpp <- function(X, max_iter = 100L) {
+    .Call(`_xiacf_miaaft_single_cpp`, X, max_iter)
+}
+
 #' Compute empirical Xi-ACF and Max-Statistic null distribution
 #' @export
 #' @keywords internal
@@ -35,22 +49,28 @@ compute_xi_matrix_maxstat_cpp <- function(X, max_lag, n_surr, max_iter = 100L) {
     .Call(`_xiacf_compute_xi_matrix_maxstat_cpp`, X, max_lag, n_surr, max_iter)
 }
 
-#' Shuffle indices using R's random number generator
-#' @noRd
-NULL
-
-#' Calculate ranks with random tie-breaking
-#' @noRd
-NULL
-
 #' Compute Chatterjee's Xi Coefficient (Internal)
+#'
+#' Uses Chatterjee's (2021) general tie-aware formula for Y ranks and denominator
+#' together with the exact closed-form expectation over all uniform random
+#' tie-breakings of X. Matches the continuous formula 1 - 3*sum(|dr|)/(n^2 - 1)
+#' identically when there are no ties, runs in O(n log n), and is fully
+#' deterministic.
+#'
 #' @noRd
 NULL
 
 #' Compute Chatterjee's Xi coefficient (Exported to R)
+#'
+#' Computes Chatterjee's (2021) rank correlation coefficient using the general
+#' tie-aware definition for \code{y} and the exact analytical expectation over
+#' all uniform random tie-breakings of \code{x}. When no ties are present, this
+#' reduces identically to \eqn{1 - 3 \sum |r_{i+1} - r_i| / (n^2 - 1)}.
+#'
 #' @param x A numeric vector.
 #' @param y A numeric vector.
-#' @return The Xi coefficient.
+#' @return The deterministic Xi coefficient, or \code{NA} if \code{n < 2},
+#'   lengths mismatch, non-finite values are present, or \code{y} is constant.
 #' @export
 xi_coefficient <- function(x, y) {
     .Call(`_xiacf_xi_coefficient_export`, x, y)

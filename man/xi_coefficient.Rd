@@ -12,8 +12,12 @@ xi_coefficient(x, y)
 \item{y}{A numeric vector.}
 }
 \value{
-The Xi coefficient.
+The deterministic Xi coefficient, or \code{NA} if \code{n < 2},
+  lengths mismatch, non-finite values are present, or \code{y} is constant.
 }
 \description{
-Compute Chatterjee's Xi coefficient (Exported to R)
+Computes Chatterjee's (2021) rank correlation coefficient using the general
+tie-aware definition for \code{y} and the exact analytical expectation over
+all uniform random tie-breakings of \code{x}. When no ties are present, this
+reduces identically to \eqn{1 - 3 \sum |r_{i+1} - r_i| / (n^2 - 1)}.
 }

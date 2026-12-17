@@ -9,3 +9,5 @@
 ^repomix-output\.md$
 ^repomix-output\.xml$
 ^AI_INSTRUCTIONS\.md$
+^tmp$
+

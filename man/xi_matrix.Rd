@@ -25,3 +25,24 @@ An S3 object of class \code{xi_matrix} containing a tidy data frame of pairwise 
 \description{
 Computes the pairwise directional Chatterjee's Xi coefficient for a multivariate time series.
 }
+\details{
+\strong{MIAAFT Null Hypothesis:} Statistical significance is evaluated against
+phase-difference-preserving Multivariate IAAFT (MIAAFT) surrogates
+(Schreiber & Schmitz, 2000), preserving each variable's marginal distribution,
+auto-spectrum, and pairwise linear cross-spectra while destroying nonlinear
+cross-dependence.
+
+\strong{Dual-Family FWER Control:} Diagonal elements (autocorrelations) are
+excluded from the FWER search space. Off-diagonal contemporaneous edges
+(\code{Lag == 0}) and lagged temporal edges (\code{Lag > 0}) are evaluated
+against two separate max-statistic null distributions, each controlled at
+level \code{sig_level}. When simultaneous claims are made across both
+families, the combined family-wise error rate is bounded above by
+\code{2 * sig_level} (use \code{sig_level = alpha / 2} for strict combined
+control at \eqn{\alpha}).
+
+\strong{Tie Handling:} Pairwise \code{xi_coefficient()} values use
+Chatterjee's (2021) general tie-aware formula for the lagging variable and
+the exact analytical expectation over all uniform random tie-breakings of the
+leading variable.
+}

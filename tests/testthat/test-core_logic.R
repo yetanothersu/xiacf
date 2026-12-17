@@ -34,3 +34,96 @@ test_that("compute_xi_acf_maxstat_cpp throws error when max_lag is too large", {
         "strictly greater"
     )
 })
+
+test_that("xi_coefficient matches classic continuous formula when no ties exist", {
+    set.seed(7)
+    n <- 250
+    x <- rnorm(n)
+    y <- sin(x) + rnorm(n, sd = 0.3)
+
+    r <- rank(y)
+    sr <- r[order(x)]
+    expected <- 1 - 3 * sum(abs(diff(sr))) / (n^2 - 1)
+
+    expect_equal(xiacf::xi_coefficient(x, y), expected, tolerance = 1e-12)
+})
+
+test_that("xi_coefficient is deterministic and matches exact expectation over X ties", {
+    # Small vector where all tie permutations can be enumerated analytically
+    x <- c(1, 1, 2, 2, 2, 3)
+    y <- c(10, 30, 20, 20, 40, 50)
+
+    set.seed(1)
+    val1 <- xiacf::xi_coefficient(x, y)
+    set.seed(999)
+    val2 <- xiacf::xi_coefficient(x, y)
+    expect_identical(val1, val2)
+
+    # Brute-force average over all 2! * 3! = 12 tie-breaking permutations of X
+    n <- length(y)
+    r <- sapply(y, function(v) sum(y <= v))
+    l <- sapply(y, function(v) sum(y >= v))
+    denom <- 2 * sum(l * (n - l)) / n
+
+    g1_perms <- list(c(1, 2), c(2, 1))
+    g2_perms <- list(
+        c(3, 4, 5), c(3, 5, 4), c(4, 3, 5),
+        c(4, 5, 3), c(5, 3, 4), c(5, 4, 3)
+    )
+    xi_all <- c()
+    for (p1 in g1_perms) {
+        for (p2 in g2_perms) {
+            ord <- c(p1, p2, 6)
+            xi_all <- c(xi_all, 1 - sum(abs(diff(r[ord]))) / denom)
+        }
+    }
+    expect_equal(val1, mean(xi_all), tolerance = 1e-12)
+})
+
+test_that("xi_coefficient prevents tie inflation for persistent X ties and autocorrelated Y", {
+    set.seed(2026)
+    n <- 600
+    n_rep <- 40
+
+    xi_vals <- replicate(n_rep, {
+        # Persistent binary X (stay probability 0.95)
+        x_bin <- numeric(n)
+        for (t in 2:n) {
+            x_bin[t] <- if (runif(1) < 0.95) x_bin[t - 1] else 1 - x_bin[t - 1]
+        }
+        # Independent AR(1) Y
+        y_ar <- as.numeric(stats::arima.sim(list(ar = 0.7), n = n))
+        xiacf::xi_coefficient(x_bin, y_ar)
+    })
+
+    expect_lt(abs(mean(xi_vals)), 0.03)
+})
+
+test_that("xi_coefficient accurately handles discrete and binary Y without underestimation", {
+    n <- 200
+    x_bin <- rep(c(0, 1), each = n / 2)
+    # Exact deterministic binary relation: Chatterjee general formula yields 1 - 2/n
+    expect_equal(xiacf::xi_coefficient(x_bin, x_bin), 1 - 2 / n, tolerance = 1e-12)
+
+    # Constant X carries zero information about non-constant Y -> exact 0
+    expect_equal(xiacf::xi_coefficient(rep(1, n), x_bin), 0, tolerance = 1e-12)
+})
+
+test_that("xi_coefficient safely handles edge cases and large n without overflow", {
+    # Constant Y yields NA (zero denominator)
+    expect_true(is.na(xiacf::xi_coefficient(1:10, rep(5, 10))))
+    # Too short or mismatched length or non-finite values
+    expect_true(is.na(xiacf::xi_coefficient(1, 1)))
+    expect_true(is.na(xiacf::xi_coefficient(1:5, 1:4)))
+    expect_true(is.na(xiacf::xi_coefficient(c(1, NA, 3), c(1, 2, 3))))
+    expect_true(is.na(xiacf::xi_coefficient(c(1, 2, 3), c(1, Inf, 3))))
+
+    # Minimum valid length n = 2
+    expect_true(is.finite(xiacf::xi_coefficient(c(1, 2), c(10, 20))))
+
+    # Large n (n = 5000) should not overflow 32-bit integer arithmetic
+    set.seed(11)
+    x_big <- rnorm(5000)
+    xi_big <- xiacf::xi_coefficient(x_big, x_big)
+    expect_equal(xi_big, 1 - 3 / (5000 + 1), tolerance = 1e-10)
+})

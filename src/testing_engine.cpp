@@ -6,9 +6,22 @@ using namespace arma;
 
 // Forward declarations from other files
 double xi_coefficient(arma::vec x, arma::vec y);
-void generate_single_iaaft_worker(const arma::vec& x_sorted, const arma::vec& X_amp, arma::vec& x_surr, int max_iter);
+void generate_single_iaaft_worker(
+    const arma::vec& x_sorted,
+    const arma::cx_vec& X_f,
+    const arma::vec& X_amp,
+    arma::vec& x_surr,
+    int max_iter
+);
 arma::mat surrogate_iaaft_cpp(const arma::vec& x, int n_surr, int max_iter);
-void generate_single_miaaft(const arma::mat& X, arma::mat& X_surr, int max_iter);
+void generate_single_miaaft_worker(
+    const arma::mat& X_sorted,
+    const arma::cx_mat& X_f,
+    const arma::mat& X_phase,
+    const arma::mat& X_amp,
+    arma::mat& X_surr,
+    int max_iter
+);
 
 //' Compute empirical Xi-ACF and Max-Statistic null distribution
 //' @export
@@ -42,7 +55,7 @@ List compute_xi_acf_maxstat_cpp(NumericVector x, int max_lag, int n_surr, int ma
     
     for(int s = 0; s < n_surr; s++) {
         // Generate surrogate in-place
-        generate_single_iaaft_worker(y_sorted, Y_amp, surr, max_iter);
+        generate_single_iaaft_worker(y_sorted, Y_f, Y_amp, surr, max_iter);
         
         double max_val = -1.0;
         for(int k = 1; k <= max_lag; k++) {
@@ -95,12 +108,26 @@ List compute_xi_ccf_maxstat_cpp(NumericVector x, NumericVector y, int max_lag, i
     X.col(0) = vx;
     X.col(1) = vy;
 
+    // Precompute MIAAFT quantities once outside the Monte Carlo loop
+    arma::mat X_sorted(n, 2);
+    arma::cx_mat X_f(n, 2);
+    arma::mat X_phase(n, 2);
+    arma::mat X_amp(n, 2);
+    for (int j = 0; j < 2; ++j) {
+        X_sorted.col(j) = sort(X.col(j));
+        X_f.col(j) = fft(X.col(j));
+        X_phase.col(j) = arg(X_f.col(j));
+        X_amp.col(j) = abs(X_f.col(j));
+    }
+
     arma::vec max_dist_lag0(n_surr, fill::zeros);
     arma::vec max_dist_lagged(n_surr, fill::zeros);
 
+    // Allocate a SINGLE matrix buffer for in-place surrogate recycling
+    arma::mat X_surr(n, 2);
+
     for (int s = 0; s < n_surr; s++) {
-        arma::mat X_surr(n, 2);
-        generate_single_miaaft(X, X_surr, max_iter);
+        generate_single_miaaft_worker(X_sorted, X_f, X_phase, X_amp, X_surr, max_iter);
         vec x_surr = X_surr.col(0);
         vec y_surr = X_surr.col(1);
 
@@ -161,12 +188,26 @@ List compute_xi_matrix_maxstat_cpp(const arma::mat& X, int max_lag, int n_surr, 
     }
 
     // 2. Surrogate distributions (Dual-Family FWER Control)
+    // Precompute MIAAFT quantities once outside the Monte Carlo loop
+    arma::mat X_sorted(n, p);
+    arma::cx_mat X_f(n, p);
+    arma::mat X_phase(n, p);
+    arma::mat X_amp(n, p);
+    for (int j = 0; j < p; ++j) {
+        X_sorted.col(j) = sort(X.col(j));
+        X_f.col(j) = fft(X.col(j));
+        X_phase.col(j) = arg(X_f.col(j));
+        X_amp.col(j) = abs(X_f.col(j));
+    }
+
     arma::vec max_dist_lag0(n_surr, fill::zeros);
     arma::vec max_dist_lagged(n_surr, fill::zeros);
 
+    // Allocate a SINGLE matrix buffer for in-place surrogate recycling
+    arma::mat X_surr(n, p);
+
     for (int s = 0; s < n_surr; s++) {
-        arma::mat X_surr(n, p);
-        generate_single_miaaft(X, X_surr, max_iter);
+        generate_single_miaaft_worker(X_sorted, X_f, X_phase, X_amp, X_surr, max_iter);
         
         double current_max_lag0 = -1.0;
         double current_max_lagged = -1.0;
