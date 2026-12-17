@@ -64,3 +64,6 @@ src/*.dll
 # CRAN submission files
 cran-comments.md
 CRAN-SUBMISSION
+
+# Local scratch / exploration files
+tmp/

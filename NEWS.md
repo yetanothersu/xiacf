@@ -1,3 +1,20 @@
+# xiacf 0.6.6
+
+### Statistical & Algorithmic Fixes
+* **Exact Tie-Averaged Chatterjee's Xi (`xi_coefficient()`):** Replaced the single-draw random tie-breaking for `y` (with fixed denominator $n^2 - 1$) and arbitrary `arma::sort_index()` tie ordering for `x` with Chatterjee's (2021) general tie-aware formula for `y` ($r_i$, $l_i$, and normalized denominator $\frac{2}{n}\sum_i l_i(n - l_i)$) combined with the exact analytical expectation over all uniform random tie-breakings of `x`.
+  * Eliminates severe upward bias when persistent ties in `x` (e.g., zero-inflated precipitation, binary states, or rounded temperatures) are paired with autocorrelated `y`.
+  * Eliminates downward bias for discrete or binary `y` and removes seed-dependent variance from `xi_coefficient()`.
+  * Reduces identically to $1 - 3\sum|r_{i+1} - r_i|/(n^2 - 1)$ when no ties are present, runs in $O(n \log n)$, and safely returns `NA` for constant `y` or non-finite inputs.
+* **Phase-Difference-Preserving MIAAFT (`xi_ccf()`, `xi_matrix()`):** Fixed the Multivariate IAAFT surrogate generator to follow Schreiber and Schmitz (2000).
+  * Initial randomization now applies a Hermitian-symmetric shared phase shift to each series' original complex Fourier spectrum ($S_f(k, j) = X_f(k, j) e^{i\alpha_k}$), preventing spurious positive lag-0 correlation injection.
+  * Iterative spectral matching now updates all columns with the frequency-wise optimal common phase shift $\alpha_k = \operatorname{atan2}(\sum_j \sin\Delta_{j,k}, \sum_j \cos\Delta_{j,k})$, preserving both auto-spectra and pairwise linear cross-spectra (including negative and lagged correlations).
+  * Precomputed sorted series and FFT spectra outside the Monte Carlo loop with single-buffer in-place recycling for improved performance and memory efficiency.
+* **Univariate IAAFT Improvements (`xi_acf()`, `surrogate_iaaft_cpp()`):** Enforced Hermitian-symmetric initial random phases preserving DC sign and added scale-invariant convergence checking (rank fixed point plus relative tolerance).
+
+### Documentation & Testing
+* Documented the Dual-Family FWER upper bound (`2 * sig_level` when making simultaneous claims across both Lag 0 and Lag > 0 families; use `sig_level = alpha / 2` for strict combined control at $\alpha$), MIAAFT null hypothesis, and tie-handling behavior in `xi_ccf()`, `xi_matrix()`, and `xi_coefficient()`.
+* Added comprehensive unit tests covering exact tie-averaged $\xi$ (tie-free equivalence, brute-force permutation match, persistent-tie non-inflation, discrete/binary `y`, edge cases) and MIAAFT marginal/cross-correlation preservation.
+
 # xiacf 0.6.5
 
 ### 🛡️ Critical Bug Fixes (Parallel HPC Stability)

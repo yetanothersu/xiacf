@@ -26,12 +26,15 @@ test_that("sig_level dynamically adjusts thresholds and CIs", {
   set.seed(42)
   x <- rnorm(100)
 
+  # Reuse the same surrogate seed to isolate the effect of sig_level
+  set.seed(123)
   res_05 <- suppressWarnings(xiacf::xi_acf(
     x,
     max_lag = 5,
     n_surr = 100,
     sig_level = 0.05
   ))
+  set.seed(123)
   res_01 <- suppressWarnings(xiacf::xi_acf(
     x,
     max_lag = 5,

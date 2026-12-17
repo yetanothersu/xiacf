@@ -22,8 +22,13 @@ volatility (e.g., GARCH effects) from true structural dependence (e.g.,
 threshold dynamics).
 
 This package overcomes these limitations by extending **Chatterjee’s
-Rank Correlation ($\xi$)** to univariate ($\xi$-ACF) and multivariate
-($\xi$-CCF) time series frameworks. Powered by Iterative Amplitude
+Rank Correlation
+(![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+"\\xi"))** to univariate
+(![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+"\\xi")-ACF) and multivariate
+(![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+"\\xi")-CCF) time series frameworks. Powered by Iterative Amplitude
 Adjusted Fourier Transform (IAAFT and MIAAFT) surrogates and
 resampling-based max-statistic Family-Wise Error Rate (FWER) control,
 **xiacf** directly isolates local structural dependencies without
@@ -42,40 +47,68 @@ paper detailing the methodology:
 
 ## Key Features
 
-- **Model-Free Structural Identification ($\xi$-ACF & $\xi$-CCF):**
-  Directly pinpoints functional dependencies across lags while remaining
-  naturally orthogonal to purely probabilistic volatility (such as GARCH
-  processes), eliminating the need for fragile linear pre-whitening.
-- **Directional Lead-Lag Evaluation:** Exploits the inherent asymmetry
-  of Chatterjee’s $\xi$ ($\xi(X, Y) \neq \xi(Y, X)$) to explicitly
-  separate causal directions ($X \to Y$ vs. $Y \to X$) in bivariate and
-  multivariate systems.
-- **Multivariate Network Matrix (`xi_matrix`):** Simultaneously evaluate
-  causal pathways across an entire system of time series to build
-  directed non-linear networks.
-- **Surrogate-Based FWER Control with Practical Safeguards:** Controls
-  multiple testing bias across lags and variable pairs via IAAFT/MIAAFT
-  max-statistic distributions. For multivariate analyses,
-  contemporaneous correlations (Lag 0) and self-loops (autocorrelations)
-  are evaluated separately from lagged cross-correlations (Lag \> 0) as
-  a practical safeguard against threshold inflation.
-- **Tidyverse-ready & Publication-Quality UI:** All functions return
-  Tidy data frames. The `autoplot()` methods instantly generate
-  beautiful, unified, and publication-ready `ggplot2` visualizations.
-- **High-Performance Rolling Analysis:** Fully parallelized (via
-  `doFuture`) rolling window functions to capture time-varying
-  dependencies smoothly and efficiently.
+  - **Model-Free Structural Identification
+    (![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+    "\\xi")-ACF &
+    ![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+    "\\xi")-CCF):** Directly pinpoints functional dependencies across
+    lags while remaining naturally orthogonal to purely probabilistic
+    volatility (such as GARCH processes), eliminating the need for
+    fragile linear pre-whitening.
+  - **Directional Lead-Lag Evaluation:** Exploits the inherent asymmetry
+    of Chatterjee’s
+    ![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+    "\\xi") (![\\xi(X, Y) \\neq \\xi(Y,
+    X)](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi%28X%2C%20Y%29%20%5Cneq%20%5Cxi%28Y%2C%20X%29
+    "\\xi(X, Y) \\neq \\xi(Y, X)")) to explicitly separate causal
+    directions (![X \\to
+    Y](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;X%20%5Cto%20Y
+    "X \\to Y") vs. ![Y \\to
+    X](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;Y%20%5Cto%20X
+    "Y \\to X")) in bivariate and multivariate systems.
+  - **Multivariate Network Matrix (`xi_matrix`):** Simultaneously
+    evaluate causal pathways across an entire system of time series to
+    build directed non-linear networks.
+  - **Surrogate-Based FWER Control with Practical Safeguards:** Controls
+    multiple testing bias across lags and variable pairs via IAAFT and
+    phase-difference-preserving MIAAFT (Schreiber & Schmitz, 2000)
+    max-statistic distributions. For multivariate analyses,
+    contemporaneous correlations (Lag 0) and self-loops
+    (autocorrelations) are evaluated separately from lagged
+    cross-correlations (Lag \> 0) as a practical safeguard against
+    threshold inflation (note that because Lag 0 and Lag \> 0 families
+    are each controlled at `sig_level`, simultaneous claims across both
+    families carry a combined FWER upper bound of `2 * sig_level`;
+    specify `sig_level = alpha / 2` for strict overall control at
+    ![\\alpha](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Calpha
+    "\\alpha")).
+  - **Exact Tie-Aware Computation:** Implements Chatterjee’s (2021)
+    general tie-aware formula for the response series together with the
+    exact analytical expectation over all uniform random tie-breakings
+    of the predictor series in ![O(n \\log
+    n)](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;O%28n%20%5Clog%20n%29
+    "O(n \\log n)") time, ensuring deterministic results without
+    autocorrelation-induced tie inflation or discrete-response
+    underestimation.
+  - **Tidyverse-ready & Publication-Quality UI:** All functions return
+    Tidy data frames. The `autoplot()` methods instantly generate
+    beautiful, unified, and publication-ready `ggplot2` visualizations.
+  - **High-Performance Rolling Analysis:** Fully parallelized (via
+    `doFuture`) rolling window functions to capture time-varying
+    dependencies smoothly and efficiently.
 
 ## Note on Stationarity and Preprocessing
 
 While **xiacf** is model-free and avoids parametric pre-whitening, both
-Chatterjee’s $\xi$ and Fourier-based (IAAFT/MIAAFT) surrogates strictly
-assume **stationarity**\[cite: 1, 9, 15\]. Deterministic trends or
-strong seasonal cycles act as dominant functional mappings that can
-trivially inflate $\xi$ and distort surrogate null distributions\[cite:
-15\]. Users should apply non-parametric detrending (e.g., first
-differencing) and, where appropriate, seasonal adjustment prior to
-analysis\[cite: 15, 22\].
+Chatterjee’s
+![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+"\\xi") and Fourier-based (IAAFT/MIAAFT) surrogates strictly assume
+**stationarity**. Deterministic trends or strong seasonal cycles act as
+dominant functional mappings that can trivially inflate
+![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+"\\xi") and distort surrogate null distributions. Users should apply
+non-parametric detrending (e.g., first differencing) and, where
+appropriate, seasonal adjustment prior to analysis.
 
 ## Installation
 
@@ -95,7 +128,7 @@ remotes::install_github("yetanothersu/xiacf")
 
 ## Basic Usage
 
-### 1. Univariate Non-linear ACF ($\xi$-ACF)
+### 1\. Univariate Non-linear ACF (![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi "\\xi")-ACF)
 
 Detecting strong non-linear auto-dependence that standard linear ACF
 fails to capture.
@@ -133,13 +166,13 @@ print(res_acf)
 #> ==============================================
 #> Significant Lags:
 #>  Lag        Xi Global_Threshold Xi_Excess
-#>    1 0.4470805        0.2976711 0.1494094
+#>    1 0.4470805        0.2941409 0.1529396
 autoplot(res_acf)
 ```
 
 <img src="man/figures/README-xi-acf-1.png" alt="" width="100%" />
 
-### 2. Bivariate Non-linear CCF ($\xi$-CCF)
+### 2\. Bivariate Non-linear CCF (![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi "\\xi")-CCF)
 
 Discovering hidden causal pathways across different time series.
 
@@ -175,14 +208,14 @@ print(res_ccf)
 #> Significance Level: 0.05 (FWER controlled)
 #> ============================================
 #> Top 5 Strongest Causal Pathways:
-#>  Lead_Var Lag_Var Lag        Xi      CCF Global_Threshold Xi_Excess
-#>         X       Y   2 0.6388298 0.123921       0.09151595 0.5473138
+#>  Lead_Var Lag_Var Lag        Xi       CCF Global_Threshold Xi_Excess
+#>         X       Y   2 0.6736935 0.1458793       0.09556424 0.5781292
 autoplot(res_ccf)
 ```
 
 <img src="man/figures/README-xi-ccf-1.png" alt="" width="100%" />
 
-### 3. Multivariate Network Matrix
+### 3\. Multivariate Network Matrix
 
 Analyze an entire system of variables at once.
 
@@ -217,7 +250,7 @@ autoplot(ext_ccf)
 
 <img src="man/figures/README-xi-matrix-2.png" alt="" width="100%" />
 
-### 4. Rolling Analysis for Dynamic Relationships
+### 4\. Rolling Analysis for Dynamic Relationships
 
 Extract time-varying non-linear dependencies. The output is a Tidy data
 frame, perfectly structured for custom EDA and visualization.
@@ -239,12 +272,12 @@ rolling_res <- run_rolling_xi_ccf(
 
 head(rolling_res)
 #>   Window_ID Lead_Var Lag_Var Lag          Xi Global_Threshold Xi_Excess
-#> 1         1        x       y   0 -0.03601441        0.2570228 0.0000000
-#> 2         1        x       y   1 -0.04625000        0.2185806 0.0000000
-#> 3         1        x       y   2  0.54798089        0.2185806 0.3294003
-#> 4         1        x       y   3 -0.06657609        0.2185806 0.0000000
-#> 5         1        y       x   0 -0.07803121        0.2570228 0.0000000
-#> 6         1        y       x   1  0.00125000        0.2185806 0.0000000
+#> 1         1        x       y   0  0.12200520        0.1446187 0.0000000
+#> 2         1        x       y   1 -0.02000000        0.2088976 0.0000000
+#> 3         1        x       y   2  0.60790274        0.2088976 0.3990052
+#> 4         1        x       y   3 -0.04755435        0.2088976 0.0000000
+#> 5         1        y       x   0 -0.14285714        0.1446187 0.0000000
+#> 6         1        y       x   1  0.09750000        0.2088976 0.0000000
 ```
 
 ## References
@@ -252,17 +285,22 @@ head(rolling_res)
 The theoretical foundation and surrogate data methodologies implemented
 in this package are based on the following works:
 
-- **Chatterjee’s $\xi$:** Chatterjee, S. (2021). A new coefficient of
-  correlation. *Journal of the American Statistical Association*,
-  116(536), 2009-2022. <https://doi.org/10.1080/01621459.2020.1758115>
-- **IAAFT / Surrogate Data:** Schreiber, T., & Schmitz, A. (1996).
-  Improved surrogate data for nonlinearity tests. *Physical Review
-  Letters*, 77(4), 635. <https://doi.org/10.1103/PhysRevLett.77.635>
-- **Local Structural Identification (Package Methodology):**
-  Watanabe, Y. (2026). Differential diagnosis of nonlinearity:
-  Integrating the BDS omnibus test with chatterjee’s xi for local
-  structural identification. *SSRN Preprint*.
-  <https://doi.org/10.2139/ssrn.6829431>
+  - **Chatterjee’s
+    ![\\xi](https://latex.codecogs.com/png.image?%5Cdpi%7B110%7D&space;%5Cbg_white&space;%5Cxi
+    "\\xi"):** Chatterjee, S. (2021). A new coefficient of correlation.
+    *Journal of the American Statistical Association*, 116(536),
+    2009-2022. <https://doi.org/10.1080/01621459.2020.1758115>
+  - **IAAFT / Surrogate Data:** Schreiber, T., & Schmitz, A. (1996).
+    Improved surrogate data for nonlinearity tests. *Physical Review
+    Letters*, 77(4), 635. <https://doi.org/10.1103/PhysRevLett.77.635>
+  - **Multivariate IAAFT (MIAAFT):** Schreiber, T., & Schmitz, A.
+    (2000). Surrogate time series. *Physica D: Nonlinear Phenomena*,
+    142(3-4), 346-382. <https://doi.org/10.1016/S0167-2789(00)00043-9>
+  - **Local Structural Identification (Package Methodology):** Watanabe,
+    Y. (2026). Differential diagnosis of nonlinearity: Integrating the
+    BDS omnibus test with chatterjee’s xi for local structural
+    identification. *SSRN Preprint*.
+    <https://doi.org/10.2139/ssrn.6829431>
 
 ## License
 
