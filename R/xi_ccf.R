@@ -5,7 +5,7 @@
 #'
 #' @param x A numeric vector representing the first time series.
 #' @param y A numeric vector representing the second time series.
-#' @param max_lag An integer specifying the maximum lag to compute. Default is 20.
+#' @param max_lag An integer specifying the maximum lag to compute. Default is 10.
 #' @param n_surr An integer specifying the number of MIAAFT surrogate datasets. Default is 399.
 #' @param sig_level A numeric value specifying the significance level (FWER). Default is 0.05.
 #' @param max_iter An integer specifying the maximum iterations for the MIAAFT algorithm. Default is 100.
@@ -29,6 +29,21 @@
 #' \eqn{\alpha} across both families simultaneously should specify
 #' \code{sig_level = alpha / 2}.
 #'
+#' \strong{Finite-Sample (+1 Corrected) Thresholds and P-Values:} Within each
+#' family (Lag 0 and Lag > 0), \code{Global_Threshold} is the exact order
+#' statistic \eqn{M_{(k)}} with \eqn{k = \lceil (1 - \alpha)(B + 1) \rceil}
+#' (clamped to \eqn{[1, B]}), and \code{P_Value} is the FWER-adjusted empirical
+#' p-value \eqn{(1 + \sum_{b=1}^{B} \mathbf{1}(M_b \ge \xi_{\mathrm{obs}})) / (B + 1)}.
+#' Ties are handled conservatively (\eqn{\ge} in the p-value), so
+#' \code{Xi > Global_Threshold} is equivalent to \code{P_Value <= sig_level}
+#' whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}.
+#'
+#' \strong{Baseline Linear Reference (\code{CCF_CI}):} \code{CCF_CI} provides
+#' the pointwise asymptotic white-noise confidence interval
+#' (\eqn{\pm z_{1-\alpha/2}/\sqrt{n}}) for Pearson's linear cross-correlation
+#' as a visual reference band only; unlike \code{Global_Threshold}, it is not
+#' FWER-adjusted for multiple lag comparisons.
+#'
 #' \strong{Tie Handling:} Each directional \code{xi_coefficient()} uses
 #' Chatterjee's (2021) general tie-aware formula for the response series and the
 #' exact analytical expectation over all uniform random tie-breakings of the
@@ -40,7 +55,7 @@
 xi_ccf <- function(
     x,
     y,
-    max_lag = 20,
+    max_lag = 10,
     n_surr = 399,
     sig_level = 0.05,
     max_iter = 100,
@@ -52,46 +67,39 @@ xi_ccf <- function(
     both_directions <- (direction == "both")
 
     # Extract variable names for plotting
-    x_name <- deparse(substitute(x))
-    y_name <- deparse(substitute(y))
+    x_name <- paste(deparse(substitute(x)), collapse = "")
+    y_name <- paste(deparse(substitute(y)), collapse = "")
 
-    # --- Backward Compatibility Check for sig_level ---
-    if (sig_level <= 0 || sig_level >= 1) {
-        stop("Parameter 'sig_level' must be strictly between 0 and 1.")
-    }
-    if (sig_level > 0.5) {
-        warning(
-            sprintf(
-                "The interpretation of 'sig_level' has changed from Confidence Level to Significance Level. Your input %g has been automatically converted to %g. Please use sig_level = %g in the future.",
-                sig_level,
-                1 - sig_level,
-                1 - sig_level
-            ),
-            call. = FALSE
-        )
-        sig_level <- 1 - sig_level
-    }
+    # --- Validate sig_level and input arguments ---
+    sig_level <- validate_sig_level(sig_level)
 
-    # Input validation
+    validate_numeric_series(x, "x", "xi_ccf")
+    validate_numeric_series(y, "y", "xi_ccf")
+
     if (length(x) != length(y)) {
         stop("Time series 'x' and 'y' must have the same length.")
     }
-    if (any(is.na(x)) || any(is.na(y))) {
-        stop(
-            "Input time series contain NA values. Please handle them before running xi_ccf()."
-        )
-    }
-    if (stats::var(x) == 0 || stats::var(y) == 0) {
-        stop("Time series 'x' and 'y' must have non-zero variance.")
-    }
+
+    max_lag <- validate_scalar_int(max_lag, "max_lag", min_val = 0L)
+    n_surr <- validate_scalar_int(n_surr, "n_surr", min_val = 1L)
+    max_iter <- validate_scalar_int(max_iter, "max_iter", min_val = 1L)
 
     n <- length(x)
-    if (n < max_lag + 2) {
+    if (n < max_lag + 2L) {
         stop(sprintf(
             "Time series length (%d) is too short for max_lag = %d.",
             n,
             max_lag
         ))
+    }
+
+    v_x <- stats::var(x)
+    v_y <- stats::var(y)
+    if (is.na(v_x) || !is.finite(v_x) || is.na(v_y) || !is.finite(v_y)) {
+        stop("Time series 'x' and 'y' must have finite variance.")
+    }
+    if (v_x == 0 || v_y == 0) {
+        stop("Time series 'x' and 'y' must have non-zero variance.")
     }
 
     # Dynamic calculation of family size for Dual-Family FWER control
@@ -117,19 +125,19 @@ xi_ccf <- function(
         both_directions = both_directions
     )
 
-    # Calculate two independent global thresholds
-    threshold_lag0 <- stats::quantile(
+    # Calculate two independent global thresholds (+1 finite-sample correction)
+    threshold_lag0 <- compute_fwer_threshold(
         cpp_res$max_dist_lag0,
-        probs = 1 - sig_level,
-        names = FALSE,
-        na.rm = TRUE
+        sig_level = sig_level
     )
-    threshold_lagged <- stats::quantile(
-        cpp_res$max_dist_lagged,
-        probs = 1 - sig_level,
-        names = FALSE,
-        na.rm = TRUE
-    )
+    threshold_lagged <- if (max_lag > 0L) {
+        compute_fwer_threshold(
+            cpp_res$max_dist_lagged,
+            sig_level = sig_level
+        )
+    } else {
+        NA_real_
+    }
 
     # =========================================================================
     # Compute linear CCF and Confidence Interval (CI)
@@ -184,7 +192,7 @@ xi_ccf <- function(
         )
     }
 
-    # Dynamic threshold assignment based on Lag
+    # Dynamic threshold and empirical p-value assignment based on Lag
     is_lag_zero <- res_df$Lag == 0
     res_df$Global_Threshold <- NA_real_
     res_df$Global_Threshold[is_lag_zero] <- threshold_lag0
@@ -193,6 +201,19 @@ xi_ccf <- function(
     # Calculate Xi_Excess
     res_df$Xi_Excess <- pmax(0, res_df$Xi - res_df$Global_Threshold)
 
+    # Calculate family-specific FWER-adjusted empirical p-values
+    res_df$P_Value <- NA_real_
+    res_df$P_Value[is_lag_zero] <- compute_fwer_pvalue(
+        res_df$Xi[is_lag_zero],
+        cpp_res$max_dist_lag0
+    )
+    if (max_lag > 0L) {
+        res_df$P_Value[!is_lag_zero] <- compute_fwer_pvalue(
+            res_df$Xi[!is_lag_zero],
+            cpp_res$max_dist_lagged
+        )
+    }
+
     # Construct output object
     out <- list(
         data = res_df,
@@ -200,9 +221,18 @@ xi_ccf <- function(
         max_lag = max_lag,
         n_surr = n_surr,
         sig_level = sig_level,
+        max_iter = max_iter,
         direction = direction,
         x_name = x_name,
-        y_name = y_name
+        y_name = y_name,
+        null_dist = list(
+            lag0 = as.numeric(cpp_res$max_dist_lag0),
+            lagged = if (max_lag > 0L) {
+                as.numeric(cpp_res$max_dist_lagged)
+            } else {
+                numeric(0)
+            }
+        )
     )
 
     class(out) <- "xi_ccf"
@@ -226,8 +256,7 @@ print.xi_ccf <- function(x, ...) {
     cat("============================================\n")
 
     # Safely extract significant paths
-    sig_data <- x$data[
-        which(x$data$Xi_Excess > 0),
+    display_cols <- intersect(
         c(
             "Lead_Var",
             "Lag_Var",
@@ -235,8 +264,15 @@ print.xi_ccf <- function(x, ...) {
             "Xi",
             "CCF",
             "Global_Threshold",
-            "Xi_Excess"
-        )
+            "Xi_Excess",
+            "P_Value"
+        ),
+        colnames(x$data)
+    )
+    sig_data <- x$data[
+        which(x$data$Xi_Excess > 0),
+        display_cols,
+        drop = FALSE
     ]
 
     if (nrow(sig_data) == 0) {
@@ -244,9 +280,10 @@ print.xi_ccf <- function(x, ...) {
             "No significant directional dependencies found above the global threshold.\n"
         )
     } else {
-        cat("Top 5 Strongest Causal Pathways:\n")
+        cat("Top 5 Strongest Directional Dependencies:\n")
         print(
-            utils::head(sig_data[order(-sig_data$Xi_Excess), ], 5),
+            utils::head(sig_data[order(-sig_data$Xi_Excess), , drop = FALSE], 5),
+            digits = 4,
             row.names = FALSE
         )
     }

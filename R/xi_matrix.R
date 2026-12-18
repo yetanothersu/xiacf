@@ -25,13 +25,23 @@
 #' \code{2 * sig_level} (use \code{sig_level = alpha / 2} for strict combined
 #' control at \eqn{\alpha}).
 #'
+#' \strong{Finite-Sample (+1 Corrected) Thresholds and P-Values:} Within each
+#' off-diagonal family (Lag 0 and Lag > 0), \code{Global_Threshold} is the exact
+#' order statistic \eqn{M_{(k)}} with \eqn{k = \lceil (1 - \alpha)(B + 1) \rceil}
+#' (clamped to \eqn{[1, B]}), and \code{P_Value} is the FWER-adjusted empirical
+#' p-value \eqn{(1 + \sum_{b=1}^{B} \mathbf{1}(M_b \ge \xi_{\mathrm{obs}})) / (B + 1)}.
+#' Ties are handled conservatively (\eqn{\ge} in the p-value), so
+#' \code{Xi > Global_Threshold} is equivalent to \code{P_Value <= sig_level}
+#' whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}. Diagonal (self-loop) rows
+#' receive \code{NA} for \code{Global_Threshold}, \code{Xi_Excess}, and \code{P_Value}.
+#'
 #' \strong{Tie Handling:} Pairwise \code{xi_coefficient()} values use
 #' Chatterjee's (2021) general tie-aware formula for the lagging variable and
 #' the exact analytical expectation over all uniform random tie-breakings of the
 #' leading variable.
 #'
 #' @return An S3 object of class \code{xi_matrix} containing a tidy data frame of pairwise results.
-#' @importFrom stats quantile var
+#' @importFrom stats var
 #' @export
 xi_matrix <- function(
     x,
@@ -41,22 +51,8 @@ xi_matrix <- function(
     max_iter = 100,
     ...
 ) {
-    # --- Backward Compatibility Check for sig_level ---
-    if (sig_level <= 0 || sig_level >= 1) {
-        stop("Parameter 'sig_level' must be strictly between 0 and 1.")
-    }
-    if (sig_level > 0.5) {
-        warning(
-            sprintf(
-                "The interpretation of 'sig_level' has changed from Confidence Level to Significance Level. Your input %g has been automatically converted to %g. Please use sig_level = %g in the future.",
-                sig_level,
-                1 - sig_level,
-                1 - sig_level
-            ),
-            call. = FALSE
-        )
-        sig_level <- 1 - sig_level
-    }
+    # --- Validate sig_level and input arguments ---
+    sig_level <- validate_sig_level(sig_level)
 
     if (!is.matrix(x) && !is.data.frame(x)) {
         stop("Input 'x' must be a numeric matrix or data.frame.")
@@ -71,16 +67,25 @@ xi_matrix <- function(
             "Input 'x' contains NA values. Please handle them before running xi_matrix()."
         )
     }
+    if (any(!is.finite(x_mat))) {
+        stop(
+            "Input 'x' contains non-finite values (Inf/-Inf). Please handle them before running xi_matrix()."
+        )
+    }
+
+    max_lag <- validate_scalar_int(max_lag, "max_lag", min_val = 0L)
+    n_surr <- validate_scalar_int(n_surr, "n_surr", min_val = 1L)
+    max_iter <- validate_scalar_int(max_iter, "max_iter", min_val = 1L)
 
     n <- nrow(x_mat)
     p <- ncol(x_mat)
 
-    if (p < 2) {
+    if (p < 2L) {
         stop(
             "Input 'x' must have at least 2 columns to compute pairwise correlations."
         )
     }
-    if (n < (max_lag + 2)) {
+    if (n < (max_lag + 2L)) {
         stop(sprintf(
             "Time series length (%d) is too short for max_lag = %d.",
             n,
@@ -94,7 +99,14 @@ xi_matrix <- function(
     }
 
     for (j in 1:p) {
-        if (stats::var(x_mat[, j]) == 0) {
+        v_j <- stats::var(x_mat[, j])
+        if (is.na(v_j) || !is.finite(v_j)) {
+            stop(sprintf(
+                "Variable '%s' has non-finite variance. Matrix calculations cannot proceed.",
+                var_names[j]
+            ))
+        }
+        if (v_j == 0) {
             stop(sprintf(
                 "Variable '%s' has zero variance. Matrix calculations cannot proceed.",
                 var_names[j]
@@ -123,40 +135,35 @@ xi_matrix <- function(
         max_iter = as.integer(max_iter)
     )
 
-    # Extract results and populate dataframe
-    res_list <- list()
-    idx <- 1
+    # Extract results and populate dataframe via vectorized grid indexing
+    # Preserves row ordering: i (outer), j (middle), k (inner)
+    grid <- expand.grid(
+        k = 0:max_lag,
+        j = seq_len(p),
+        i = seq_len(p),
+        KEEP.OUT.ATTRS = FALSE
+    )
+    res_df <- data.frame(
+        Lead_Var = var_names[grid$i],
+        Lag_Var = var_names[grid$j],
+        Lag = as.integer(grid$k),
+        Xi = as.numeric(cpp_res$xi_emp[cbind(grid$i, grid$j, grid$k + 1L)]),
+        stringsAsFactors = FALSE
+    )
 
-    for (i in 1:p) {
-        for (j in 1:p) {
-            for (k in 0:max_lag) {
-                res_list[[idx]] <- data.frame(
-                    Lead_Var = var_names[i],
-                    Lag_Var = var_names[j],
-                    Lag = k,
-                    Xi = cpp_res$xi_emp[i, j, k + 1],
-                    stringsAsFactors = FALSE
-                )
-                idx <- idx + 1
-            }
-        }
-    }
-
-    res_df <- dplyr::bind_rows(res_list)
-
-    # Calculate two independent global thresholds
-    threshold_lag0 <- stats::quantile(
+    # Calculate two independent global thresholds (+1 finite-sample correction)
+    threshold_lag0 <- compute_fwer_threshold(
         cpp_res$max_dist_lag0,
-        probs = 1 - sig_level,
-        names = FALSE,
-        na.rm = TRUE
+        sig_level = sig_level
     )
-    threshold_lagged <- stats::quantile(
-        cpp_res$max_dist_lagged,
-        probs = 1 - sig_level,
-        names = FALSE,
-        na.rm = TRUE
-    )
+    threshold_lagged <- if (max_lag > 0L) {
+        compute_fwer_threshold(
+            cpp_res$max_dist_lagged,
+            sig_level = sig_level
+        )
+    } else {
+        NA_real_
+    }
 
     # Identify row attributes
     is_self <- res_df$Lead_Var == res_df$Lag_Var
@@ -174,6 +181,21 @@ xi_matrix <- function(
         res_df$Xi[!is_self] - res_df$Global_Threshold[!is_self]
     )
 
+    # Calculate family-specific FWER-adjusted empirical p-values (NA on diagonal)
+    res_df$P_Value <- NA_real_
+    off_lag0 <- !is_self & is_lag_zero
+    res_df$P_Value[off_lag0] <- compute_fwer_pvalue(
+        res_df$Xi[off_lag0],
+        cpp_res$max_dist_lag0
+    )
+    if (max_lag > 0L) {
+        off_lagged <- !is_self & !is_lag_zero
+        res_df$P_Value[off_lagged] <- compute_fwer_pvalue(
+            res_df$Xi[off_lagged],
+            cpp_res$max_dist_lagged
+        )
+    }
+
     # Store raw data for extractors
     df_raw <- as.data.frame(x_mat)
     colnames(df_raw) <- var_names
@@ -185,8 +207,17 @@ xi_matrix <- function(
         max_lag = max_lag,
         n_surr = n_surr,
         sig_level = sig_level,
+        max_iter = max_iter,
         var_names = var_names,
-        data_raw = df_raw
+        data_raw = df_raw,
+        null_dist = list(
+            lag0 = as.numeric(cpp_res$max_dist_lag0),
+            lagged = if (max_lag > 0L) {
+                as.numeric(cpp_res$max_dist_lagged)
+            } else {
+                numeric(0)
+            }
+        )
     )
 
     class(out) <- "xi_matrix"
@@ -212,9 +243,22 @@ print.xi_matrix <- function(x, ...) {
     cat(sprintf("Significance Level: %g (FWER controlled)\n", x$sig_level))
     cat("==========================================\n")
 
+    display_cols <- intersect(
+        c(
+            "Lead_Var",
+            "Lag_Var",
+            "Lag",
+            "Xi",
+            "Global_Threshold",
+            "Xi_Excess",
+            "P_Value"
+        ),
+        colnames(x$data)
+    )
     sig_data <- x$data[
         which(x$data$Xi_Excess > 0),
-        c("Lead_Var", "Lag_Var", "Lag", "Xi", "Global_Threshold", "Xi_Excess")
+        display_cols,
+        drop = FALSE
     ]
 
     if (nrow(sig_data) == 0) {
@@ -222,9 +266,10 @@ print.xi_matrix <- function(x, ...) {
             "No significant multivariate dependencies found above the global threshold.\n"
         )
     } else {
-        cat("Top 5 Strongest Non-linear Causal Pathways:\n")
+        cat("Top 5 Strongest Non-linear Directional Dependencies:\n")
         print(
-            utils::head(sig_data[order(-sig_data$Xi_Excess), ], 5),
+            utils::head(sig_data[order(-sig_data$Xi_Excess), , drop = FALSE], 5),
+            digits = 4,
             row.names = FALSE
         )
     }
