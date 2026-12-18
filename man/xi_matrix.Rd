@@ -41,6 +41,16 @@ families, the combined family-wise error rate is bounded above by
 \code{2 * sig_level} (use \code{sig_level = alpha / 2} for strict combined
 control at \eqn{\alpha}).
 
+\strong{Finite-Sample (+1 Corrected) Thresholds and P-Values:} Within each
+off-diagonal family (Lag 0 and Lag > 0), \code{Global_Threshold} is the exact
+order statistic \eqn{M_{(k)}} with \eqn{k = \lceil (1 - \alpha)(B + 1) \rceil}
+(clamped to \eqn{[1, B]}), and \code{P_Value} is the FWER-adjusted empirical
+p-value \eqn{(1 + \sum_{b=1}^{B} \mathbf{1}(M_b \ge \xi_{\mathrm{obs}})) / (B + 1)}.
+Ties are handled conservatively (\eqn{\ge} in the p-value), so
+\code{Xi > Global_Threshold} is equivalent to \code{P_Value <= sig_level}
+whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}. Diagonal (self-loop) rows
+receive \code{NA} for \code{Global_Threshold}, \code{Xi_Excess}, and \code{P_Value}.
+
 \strong{Tie Handling:} Pairwise \code{xi_coefficient()} values use
 Chatterjee's (2021) general tie-aware formula for the lagging variable and
 the exact analytical expectation over all uniform random tie-breakings of the

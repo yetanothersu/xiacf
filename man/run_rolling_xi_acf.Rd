@@ -34,9 +34,16 @@ run_rolling_xi_acf(
 
 \item{max_iter}{An integer specifying the maximum iterations for the IAAFT algorithm. Default is 100.}
 
-\item{n_cores}{An integer specifying the number of cores for parallel execution.}
+\item{n_cores}{Optional positive integer specifying the number of worker cores.
+When \code{NULL} (default), the caller's existing \code{future::plan()} is
+respected without modification. When explicitly provided, \code{n_cores = 1}
+uses \code{future::sequential} and \code{n_cores > 1} temporarily switches
+to \code{future::multisession}, restoring the previous plan on exit.}
 
-\item{save_dir}{A character string specifying the directory path to save intermediate results.}
+\item{save_dir}{A character string specifying the directory path to save
+intermediate checkpoint files (\code{window_XXXXXX.rds}). If a checkpoint
+file already exists for a window, its cached result is loaded and
+recomputation is skipped.}
 }
 \value{
 A \code{data.frame} containing the rolling window results.

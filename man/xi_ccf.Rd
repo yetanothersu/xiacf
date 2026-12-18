@@ -7,7 +7,7 @@
 xi_ccf(
   x,
   y,
-  max_lag = 20,
+  max_lag = 10,
   n_surr = 399,
   sig_level = 0.05,
   max_iter = 100,
@@ -20,7 +20,7 @@ xi_ccf(
 
 \item{y}{A numeric vector representing the second time series.}
 
-\item{max_lag}{An integer specifying the maximum lag to compute. Default is 20.}
+\item{max_lag}{An integer specifying the maximum lag to compute. Default is 10.}
 
 \item{n_surr}{An integer specifying the number of MIAAFT surrogate datasets. Default is 399.}
 
@@ -55,6 +55,21 @@ families, the combined family-wise error rate is bounded above by
 \code{2 * sig_level}. Users requiring strict overall FWER control at level
 \eqn{\alpha} across both families simultaneously should specify
 \code{sig_level = alpha / 2}.
+
+\strong{Finite-Sample (+1 Corrected) Thresholds and P-Values:} Within each
+family (Lag 0 and Lag > 0), \code{Global_Threshold} is the exact order
+statistic \eqn{M_{(k)}} with \eqn{k = \lceil (1 - \alpha)(B + 1) \rceil}
+(clamped to \eqn{[1, B]}), and \code{P_Value} is the FWER-adjusted empirical
+p-value \eqn{(1 + \sum_{b=1}^{B} \mathbf{1}(M_b \ge \xi_{\mathrm{obs}})) / (B + 1)}.
+Ties are handled conservatively (\eqn{\ge} in the p-value), so
+\code{Xi > Global_Threshold} is equivalent to \code{P_Value <= sig_level}
+whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}.
+
+\strong{Baseline Linear Reference (\code{CCF_CI}):} \code{CCF_CI} provides
+the pointwise asymptotic white-noise confidence interval
+(\eqn{\pm z_{1-\alpha/2}/\sqrt{n}}) for Pearson's linear cross-correlation
+as a visual reference band only; unlike \code{Global_Threshold}, it is not
+FWER-adjusted for multiple lag comparisons.
 
 \strong{Tie Handling:} Each directional \code{xi_coefficient()} uses
 Chatterjee's (2021) general tie-aware formula for the response series and the

@@ -24,8 +24,27 @@ xi_acf(x, max_lag = 10, n_surr = 399, sig_level = 0.05, max_iter = 100, ...)
 }
 \value{
 An object of class \code{xi_acf} containing the empirical ACF,
-  pointwise thresholds, global threshold, and metadata.
+  pointwise thresholds, global threshold, FWER-adjusted \code{P_Value},
+  diagnostic null distribution (\code{null_dist}), and metadata.
 }
 \description{
 Compute empirical Xi-ACF and its significance via IAAFT surrogates
+}
+\details{
+\strong{Finite-Sample (+1 Corrected) FWER Control:} Both \code{Global_Threshold}
+and \code{Pointwise_Threshold} are computed as the exact finite-sample order
+statistic \eqn{M_{(k)}} with \eqn{k = \lceil (1 - \alpha)(B + 1) \rceil}
+(clamped to \eqn{[1, B]}). The \code{P_Value} column reports the FWER-adjusted
+global empirical p-value corresponding to \code{Global_Threshold} (not
+\code{Pointwise_Threshold}):
+\deqn{p = \frac{1 + \sum_{b=1}^{B} \mathbf{1}(M_b \ge \xi_{\mathrm{obs}})}{B + 1}.}
+Because the threshold uses the matching rank statistic (handling ties
+conservatively via \eqn{\ge} in the p-value), \code{Xi > Global_Threshold}
+is equivalent to \code{P_Value <= sig_level} whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}.
+
+\strong{Baseline Linear Reference (\code{ACF_CI}):} \code{ACF_CI} provides
+the pointwise asymptotic white-noise confidence interval
+(\eqn{\pm z_{1-\alpha/2}/\sqrt{n}}) for Pearson's linear autocorrelation as
+a visual reference band only; unlike \code{Global_Threshold}, it is not
+FWER-adjusted for multiple lag comparisons.
 }
