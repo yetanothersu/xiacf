@@ -143,3 +143,23 @@ test_that("xi_matrix 2-column default call emits no warning and matches +1 P_Val
     expect_true(any(grepl("Non-linear Directional Dependencies", out_txt)))
     expect_true(any(grepl("P_Value", out_txt)))
 })
+
+test_that("xi_matrix rejects duplicate, empty, or NA column names", {
+    set.seed(42)
+    m_dup <- matrix(rnorm(90), ncol = 3)
+    colnames(m_dup) <- c("A", "A", "B")
+    expect_error(xi_matrix(m_dup, max_lag = 2, n_surr = 39), "unique")
+
+    m_empty <- matrix(rnorm(60), ncol = 2)
+    colnames(m_empty) <- c("A", "")
+    expect_error(xi_matrix(m_empty, max_lag = 2, n_surr = 39), "non-empty")
+
+    m_na <- matrix(rnorm(60), ncol = 2)
+    colnames(m_na) <- c("A", NA_character_)
+    expect_error(xi_matrix(m_na, max_lag = 2, n_surr = 39), "non-empty")
+
+    # Unnamed matrix still gets V1..Vp automatically
+    m_unnamed <- matrix(rnorm(60), ncol = 2)
+    res_u <- suppressWarnings(xi_matrix(m_unnamed, max_lag = 2, n_surr = 39))
+    expect_identical(res_u$var_names, c("V1", "V2"))
+})

@@ -146,14 +146,79 @@ test_that("Finite-sample +1 FWER threshold and p-value helpers are exact and fai
     expect_error(xiacf:::compute_fwer_pvalue(0.5, c(0.1, NA, 0.2)), "non-finite")
 })
 
-test_that("C++ entry points enforce parameter guards", {
+test_that("C++ entry points enforce parameter, length, and finiteness guards", {
     x <- rnorm(30)
     y <- rnorm(30)
 
     expect_error(xiacf:::compute_xi_acf_maxstat_cpp(x, 0L, 10L, 10L), "max_lag")
     expect_error(xiacf:::compute_xi_acf_maxstat_cpp(x, 2L, 0L, 10L), "n_surr")
+    expect_error(xiacf:::compute_xi_acf_maxstat_cpp(c(x[1:29], NA), 2L, 10L, 10L), "non-finite")
     expect_error(xiacf:::compute_xi_ccf_maxstat_cpp(x, y[1:20], 2L, 10L, 10L, TRUE), "same length")
     expect_error(xiacf:::compute_xi_ccf_maxstat_cpp(x, y, -1L, 10L, 10L, TRUE), "max_lag")
+    expect_error(xiacf:::compute_xi_ccf_maxstat_cpp(c(x[1:29], Inf), y, 2L, 10L, 10L, TRUE), "finite")
     expect_error(xiacf:::compute_xi_matrix_maxstat_cpp(matrix(x, ncol = 1), 2L, 10L, 10L), "at least 2")
     expect_error(xiacf:::compute_xi_matrix_maxstat_cpp(cbind(x, y), -1L, 10L, 10L), "max_lag")
+    expect_error(xiacf:::compute_xi_matrix_maxstat_cpp(cbind(c(x[1:29], NaN), y), 2L, 10L, 10L), "non-finite")
+
+    # Exported surrogate_iaaft_cpp & internal miaaft_single_cpp guards
+    expect_error(surrogate_iaaft_cpp(1.0, 5L, 10L), "at least 2")
+    expect_error(surrogate_iaaft_cpp(c(x[1:29], NA), 5L, 10L), "non-finite")
+    expect_error(surrogate_iaaft_cpp(x, -1L, 10L), "n_surr")
+    expect_error(surrogate_iaaft_cpp(x, 5L, 0L), "max_iter")
+    expect_error(xiacf:::miaaft_single_cpp(matrix(x, ncol = 1), 10L), "at least 2")
+    expect_error(xiacf:::miaaft_single_cpp(cbind(c(x[1:29], Inf), y), 10L), "non-finite")
+    expect_error(xiacf:::miaaft_single_cpp(cbind(x, y), 0L), "max_iter")
+})
+
+test_that("Input validators catch integer overflow, matrices, and unused dots", {
+    set.seed(42)
+    x <- rnorm(40)
+    y <- rnorm(40)
+
+    # Integer overflow (> .Machine$integer.max)
+    expect_error(xi_acf(x, max_lag = 1e12, n_surr = 39), "single finite integer")
+    expect_error(xi_ccf(x, y, n_surr = 1e12), "single finite integer")
+
+    # Matrix rejected for 1D functions; 1D ts object still accepted
+    expect_error(xi_acf(matrix(x, ncol = 2), max_lag = 2, n_surr = 39), "numeric vector")
+    expect_error(xi_ccf(matrix(x, ncol = 2), y, max_lag = 2, n_surr = 39), "numeric vector")
+    res_ts <- suppressWarnings(xi_acf(stats::ts(x), max_lag = 2, n_surr = 39))
+    expect_s3_class(res_ts, "xi_acf")
+
+    # Unused arguments passed via ... emit a warning
+    expect_warning(
+        suppressMessages(xi_acf(x, max_lag = 2, n_surr = 399, lag.max = 5)),
+        "Unused argument\\(s\\).*lag\\.max"
+    )
+    expect_warning(
+        suppressMessages(xi_ccf(x, y, max_lag = 2, n_surr = 399, lag.max = 5)),
+        "Unused argument\\(s\\).*lag\\.max"
+    )
+    expect_warning(
+        suppressMessages(xi_matrix(data.frame(A = x, B = y), max_lag = 2, n_surr = 399, lag.max = 5)),
+        "Unused argument\\(s\\).*lag\\.max"
+    )
+})
+
+test_that("autoplot methods render cleanly including negative thresholds", {
+    set.seed(42)
+    x <- rnorm(40)
+    y <- rnorm(40)
+
+    res_acf <- suppressWarnings(xi_acf(x, max_lag = 3, n_surr = 39))
+    res_acf$data$Global_Threshold[1] <- -0.05
+    p_acf <- ggplot2::autoplot(res_acf)
+    expect_s3_class(p_acf, "ggplot")
+    expect_no_error(ggplot2::ggplot_build(p_acf))
+
+    res_ccf <- suppressWarnings(xi_ccf(x, y, max_lag = 3, n_surr = 39))
+    res_ccf$data$Global_Threshold[1] <- -0.05
+    p_ccf <- ggplot2::autoplot(res_ccf)
+    expect_s3_class(p_ccf, "ggplot")
+    expect_no_error(ggplot2::ggplot_build(p_ccf))
+
+    res_mat <- suppressWarnings(xi_matrix(data.frame(A = x, B = y), max_lag = 2, n_surr = 39))
+    p_mat <- ggplot2::autoplot(res_mat)
+    expect_s3_class(p_mat, "ggplot")
+    expect_no_error(ggplot2::ggplot_build(p_mat))
 })
