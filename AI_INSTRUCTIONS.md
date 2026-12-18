@@ -35,22 +35,24 @@ The output of all core functions must always return a tidy `data.frame` (or `tib
   * `Lag`: The integer lag value (strictly greater than 0).
   * `ACF`: Linear autocorrelation coefficient (Mandatory for baseline comparison).
   * `Xi`: Chatterjee's Xi value for the given lag.
-  * `Pointwise_Threshold`: The pointwise significance threshold.
+  * `Pointwise_Threshold`: The per-lag pointwise significance threshold.
   * `Global_Threshold`: The FWER-controlled max-statistic threshold.
-  * `ACF_CI`: Confidence interval for the linear autocorrelation.
+  * `ACF_CI`: Pointwise white-noise asymptotic confidence interval for the linear autocorrelation.
   * `Xi_Excess`: The excess dependence (`pmax(0, Xi - Global_Threshold)`).
-  * *(In rolling functions, ensure `Window_ID` is strictly preserved.)*
+  * `P_Value`: The finite-sample (+1 corrected) FWER-adjusted global empirical p-value corresponding to `Global_Threshold`.
+  * *(In rolling functions, ensure `Window_ID` and `P_Value` are strictly preserved.)*
 
 * **`xi_ccf` and `xi_matrix` Output Format:**
-  * `Lead_Var`: The leading variable name (Candidate cause).
-  * `Lag_Var`: The lagging variable name (Candidate effect).
+  * `Lead_Var`: The leading variable name (Candidate lead variable).
+  * `Lag_Var`: The lagging variable name (Candidate lagging variable).
   * `Lag`: The integer lag value.
   * `Xi`: Chatterjee's Xi value.
   * `Global_Threshold`: The FWER-controlled max-statistic threshold.
   * `Xi_Excess`: The excess dependence (`pmax(0, Xi - Global_Threshold)`).
-  * `CCF`: Linear cross-correlation coefficient (Mandatory for baseline comparison).
-  * `CCF_CI`: Confidence interval for the linear correlation.
-  * *(In rolling functions, ensure `Window_ID` is strictly preserved.)*
+  * `P_Value`: The finite-sample (+1 corrected) family-specific FWER-adjusted empirical p-value (`NA` on `xi_matrix` diagonals).
+  * `CCF`: Linear cross-correlation coefficient in `xi_ccf` (Mandatory for baseline comparison).
+  * `CCF_CI`: Pointwise white-noise asymptotic confidence interval for the linear correlation in `xi_ccf`.
+  * *(In rolling functions, ensure `Window_ID` and `P_Value` are strictly preserved.)*
 
 ### B. Strict Mathematical Definition of Chatterjee's Xi
 
@@ -68,10 +70,12 @@ The output of all core functions must always return a tidy `data.frame` (or `tib
   * `compute_xi_matrix_maxstat_cpp`: Must SKIP self-loops (`i == j`) in the FWER max-statistic search to isolate pure cross-edges.
   * `compute_xi_ccf_maxstat_cpp`: Must independently evaluate X -> Y and Y -> X based on the `both_directions` flag. Do not revert to the legacy continuous negative-to-positive lag implementation.
   * **Memory Management:** Surrogate generation (`generate_single_iaaft_worker` and `generate_single_miaaft_worker`) must precompute sorted series and FFT spectra outside the Monte Carlo loop and use an **in-place update** structure inside the FWER loop. Do NOT rewrite this to generate massive 3D arrays upfront, as it will cause critical memory overflow. An unexported single-surrogate helper (`miaaft_single_cpp`, returning one $N \times p$ matrix only) is permitted solely for internal unit testing and must NEVER be exported in `NAMESPACE`.
-* **R Wrappers (`R/xi_acf.R`, `R/xi_ccf.R`, `R/xi_matrix.R`)**:
-  * `xi_acf` must calculate linear ACF using `stats::acf` to populate the baseline `ACF` and `ACF_CI` columns.
-  * `xi_ccf` must support the `direction = c("both", "x_leads")` argument and dynamically scale the family size (`num_tests`) for FWER penalty calculations.
-  * **Strict NA Handling:** Do NOT use `na.omit()` or implicit omissions as it distorts time-series lag structures. If `NA` values are present anywhere in the input vectors, throw a hard `stop()`.
+* **R Wrappers (`R/xi_acf.R`, `R/xi_ccf.R`, `R/xi_matrix.R`, `R/extract.R`)**:
+  * `xi_acf` must calculate linear ACF using `stats::acf` to populate the baseline `ACF` and `ACF_CI` columns, and compute `Pointwise_Threshold` row-wise per lag.
+  * `xi_ccf` must default to `max_lag = 10` (aligned with `xi_acf` and `xi_matrix`), support the `direction = c("both", "x_leads")` argument, and dynamically scale the family size (`num_tests`) for FWER penalty calculations.
+  * All three core functions must store `max_iter` and `null_dist` (plain numeric vectors; `numeric(0)` for `lagged` when `max_lag = 0`) in the returned S3 object.
+  * **Extractor Inheritance Rules (`extract_xi_acf`, `extract_xi_ccf`):** To prevent post-hoc p-hacking, `max_lag` and `sig_level` are strictly inherited from the parent `xi_matrix` object and MUST NOT be overridden via `...`. Precision parameters (`n_surr`, `max_iter`) may be passed explicitly only when greater than or equal to the parent settings (with legacy fallback `100L` when `obj$max_iter` is `NULL`). `extract_xi_acf()` must reject parent objects with `max_lag < 1`.
+  * **Strict NA / Non-Finite Handling:** Do NOT use `na.omit()` or implicit omissions as it distorts time-series lag structures. If `NA`, `NaN`, or `Inf`/`-Inf` values are present anywhere in the input vectors or matrices, throw a hard `stop()`.
 
 ### D. Domain-Specific Mathematical Rules & FWER Control
 
@@ -86,7 +90,11 @@ The output of all core functions must always return a tidy `data.frame` (or `tib
    - In `xi_acf`, Lag 0 ($\xi = 1$) must be excluded; `num_tests = max_lag`.
    - In `xi_ccf` and `xi_matrix`, keep the max-statistic distributions for Lag 0 (`max_dist_lag0`) and Lag > 0 (`max_dist_lagged`) strictly separate in the C++ engine.
    - In `xi_matrix`, diagonal elements (autocorrelations, `i == j`) must be excluded from FWER threshold calculations (`Global_Threshold = NA`), scaling the family size to $p(p-1)$.
-* **Surrogate Count Validation:** The package MUST verify that the user-provided `n_surr` is sufficient to compute the quantile for the given `sig_level` and search family size using the centralized `check_surrogate_count()` utility.
+* **Finite-Sample (+1 Corrected) Rank Thresholds & P-Values:** All FWER thresholds and `P_Value` columns MUST use the centralized finite-sample (+1 corrected) helpers (`compute_fwer_threshold()`, `compute_fwer_pvalue()`):
+  * Empirical p-value: $p = (1 + \sum_{b=1}^B \mathbf{1}(M_b \ge \xi_{\text{obs}})) / (B + 1)$.
+  * Critical threshold: exact order statistic $M_{(k)}$ with $k = (B + 1) - \lfloor \alpha (B + 1) + 10^{-12} \rfloor$ (clamped to $[1, B]$), guaranteeing `Xi > Global_Threshold` $\iff$ `P_Value <= sig_level` (including ties) whenever $B \ge \lceil 1/\alpha \rceil - 1$.
+  * Fail-Fast: Never pass `na.rm = TRUE` when computing thresholds or p-values; any non-finite value in the active null distribution must throw an immediate error.
+* **Surrogate Count Validation:** The package MUST verify that the user-provided `n_surr` is sufficient to compute the threshold for the given `sig_level` and search family size using the centralized `check_surrogate_count()` utility (aligned with the $B + 1$ rule: `min_required = ceiling(1 / sig_level) - 1`, `recommended = max(399L, ceiling(num_tests / sig_level) - 1L)`).
 
 ### E. UI & Visualization Rules (Print and Autoplot)
 
@@ -102,7 +110,7 @@ The output of all core functions must always return a tidy `data.frame` (or `tib
 ### F. Parallelization & Reproducibility
 
 * **Parallel Framework (`doFuture`):** The package strictly uses the `doFuture` framework (with `foreach` and `%dofuture%`) for parallel processing (e.g., in rolling analyses). Do NOT replace this with `parallel::mclapply`, `pbapply`, or `furrr` unless explicitly requested. Ensure cross-platform compatibility.
-* **CRAN CPU Core Policy (Strict Compliance):** To prevent CRAN check failures (e.g., exceeding `MC_CORES` limits), NEVER use `parallel::detectCores()`. When dynamically allocating cores, you MUST use `max(1L, parallelly::availableCores() - 1L)`. This ensures safe execution by strictly respecting environmental thread limits while preventing 0-core crashes on single-core machines.
+* **CRAN CPU Core & `future::plan()` Policy (Strict Compliance):** NEVER use `parallel::detectCores()` and NEVER overwrite the caller's `future::plan()` behind their back. In rolling functions (`run_rolling_xi_acf`, `run_rolling_xi_ccf`), when `n_cores = NULL` (default), strictly respect and leave the active `future::plan()` unchanged. Only when the user explicitly supplies `n_cores` (`1L` -> `future::sequential`, `> 1L` -> `future::multisession`) should the plan be switched, always saving `old_plan <- future::plan(...)` and restoring it via `on.exit(future::plan(old_plan), add = TRUE)`.
 * **Sequential Testing:** All test suites (e.g., `testthat`) MUST be strictly constrained to sequential execution to comply with CRAN's 2-core limit. Ensure `future::plan(future::sequential)` is explicitly declared in a global `tests/testthat/setup.R` file.
 * **Explicit Package Loading:** When using `%dofuture%`, you MUST explicitly pass `.options.future = list(packages = c("xiacf", "stats"))` to ensure worker processes can find internal C++ functions.
 * **Strict RNG Control:** Scientific reproducibility is an absolute requirement.
