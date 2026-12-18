@@ -104,3 +104,25 @@ test_that("xi_ccf detects nonlinear U-shaped dependence while preserving linear 
     )
     expect_lt(res_lin$data$Global_Threshold[res_lin$data$Lag == 0], 0.25)
 })
+
+test_that("IAAFT preserves DC component and MIAAFT is stable with sparse spectra and large offsets", {
+    set.seed(99)
+    n <- 128L
+
+    # Negative-mean series for univariate IAAFT DC preservation
+    x_neg <- -1e4 + stats::rnorm(n, sd = 1)
+    surr_neg <- xiacf::surrogate_iaaft_cpp(x_neg, n_surr = 5L, max_iter = 50L)
+    expect_true(all(is.finite(surr_neg)))
+    expect_equal(colMeans(surr_neg), rep(mean(x_neg), 5L), tolerance = 1e-8)
+
+    # Pure harmonic + large DC offset (many near-zero frequency bins) for MIAAFT guard
+    t_idx <- seq_len(n)
+    s1 <- 1e6 + sin(2 * pi * 4 * t_idx / n)
+    s2 <- -1e6 + cos(2 * pi * 4 * t_idx / n) + 0.2 * sin(2 * pi * 8 * t_idx / n)
+    X_sparse <- cbind(s1, s2)
+
+    S <- xiacf:::miaaft_single_cpp(X_sparse, max_iter = 50L)
+    expect_true(all(is.finite(S)))
+    expect_equal(sort(S[, 1]), sort(X_sparse[, 1]), tolerance = 1e-9)
+    expect_equal(sort(S[, 2]), sort(X_sparse[, 2]), tolerance = 1e-9)
+})
