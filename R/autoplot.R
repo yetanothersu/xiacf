@@ -10,13 +10,15 @@ ggplot2::autoplot
 #' @export
 autoplot.xi_acf <- function(object, ...) {
     df <- object$data
-    sig_pct <- object$sig_level * 100
+    sig_val <- object$sig_level
 
     df$Significant <- df$Xi_Excess > 0
+    df$Ribbon_Min <- pmin(0, df$Global_Threshold)
+    df$Ribbon_Max <- pmax(0, df$Global_Threshold)
 
     p <- ggplot2::ggplot(df, ggplot2::aes(x = Lag)) +
         ggplot2::geom_ribbon(
-            ggplot2::aes(ymin = 0, ymax = Global_Threshold),
+            ggplot2::aes(ymin = Ribbon_Min, ymax = Ribbon_Max),
             fill = "gray50",
             alpha = 0.2
         ) +
@@ -86,7 +88,7 @@ autoplot.xi_acf <- function(object, ...) {
         ggplot2::labs(
             title = expression(xi * "-Autocorrelation Function"),
             subtitle = bquote(
-                "Gray Ribbon: FWER " * .(sig_pct) * "% Threshold"
+                "Gray Ribbon: FWER Threshold (" * alpha == .(sig_val) * ")"
             ),
             y = "Correlation Coefficient",
             x = "Lag"
@@ -105,16 +107,18 @@ autoplot.xi_acf <- function(object, ...) {
 #' @export
 autoplot.xi_ccf <- function(object, ...) {
     df <- object$data
-    sig_pct <- object$sig_level * 100
+    sig_val <- object$sig_level
 
     # Flag for significant pathways and create labels for faceting
     df$Significant <- df$Xi_Excess > 0
     df$Pathway <- paste(df$Lead_Var, " leads ", df$Lag_Var)
+    df$Ribbon_Min <- pmin(0, df$Global_Threshold)
+    df$Ribbon_Max <- pmax(0, df$Global_Threshold)
 
     p <- ggplot2::ggplot(df, ggplot2::aes(x = Lag)) +
         # Max-Statistic Global Threshold (Shared Ribbon)
         ggplot2::geom_ribbon(
-            ggplot2::aes(ymin = 0, ymax = Global_Threshold),
+            ggplot2::aes(ymin = Ribbon_Min, ymax = Ribbon_Max),
             fill = "gray50",
             alpha = 0.2
         ) +
@@ -197,7 +201,7 @@ autoplot.xi_ccf <- function(object, ...) {
         ggplot2::labs(
             title = expression(xi * "-Cross-Correlation Function"),
             subtitle = bquote(
-                "Gray Ribbon: FWER " * .(sig_pct) * "% Threshold"
+                "Gray Ribbon: FWER Threshold (" * alpha == .(sig_val) * ")"
             ),
             y = "Correlation Coefficient",
             x = "Lag"
@@ -219,7 +223,7 @@ autoplot.xi_ccf <- function(object, ...) {
 #' @export
 autoplot.xi_matrix <- function(object, ...) {
     df <- object$data
-    sig_pct <- object$sig_level * 100
+    sig_val <- object$sig_level
 
     # Identify diagonal (auto-correlation) and off-diagonal (cross-correlation) elements
     df$is_diag <- df$Lead_Var == df$Lag_Var
@@ -227,6 +231,8 @@ autoplot.xi_matrix <- function(object, ...) {
 
     # Separate data for plotting to completely avoid NA warnings
     df_off_diag <- df[!df$is_diag, ]
+    df_off_diag$Ribbon_Min <- pmin(0, df_off_diag$Global_Threshold)
+    df_off_diag$Ribbon_Max <- pmax(0, df_off_diag$Global_Threshold)
 
     # Add a dummy column for yintercept to strictly bind hline to off-diagonal panels
     df_off_diag$zero_line <- 0
@@ -249,7 +255,7 @@ autoplot.xi_matrix <- function(object, ...) {
         # Off-diagonal: Max-Statistic Global Threshold (Shared Ribbon)
         ggplot2::geom_ribbon(
             data = df_off_diag,
-            ggplot2::aes(ymin = 0, ymax = Global_Threshold),
+            ggplot2::aes(ymin = Ribbon_Min, ymax = Ribbon_Max),
             fill = "gray50",
             alpha = 0.2
         ) +
@@ -303,7 +309,7 @@ autoplot.xi_matrix <- function(object, ...) {
         ggplot2::labs(
             title = "Multivariate Xi-Correlogram Matrix",
             subtitle = bquote(
-                "Gray Ribbon: Max-Statistic FWER " * .(sig_pct) * "% Threshold"
+                "Gray Ribbon: Max-Statistic FWER Threshold (" * alpha == .(sig_val) * ")"
             ),
             y = expression(xi ~ ~Coefficient),
             x = "Lag"

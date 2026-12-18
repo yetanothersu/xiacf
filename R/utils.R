@@ -44,12 +44,14 @@ validate_scalar_int <- function(value, name, min_val = 1L) {
             length(value) != 1L ||
             !is.finite(value) ||
             value != floor(value) ||
-            value < min_val
+            value < min_val ||
+            value > .Machine$integer.max
     ) {
         stop(sprintf(
-            "Parameter '%s' must be a single finite integer >= %d.",
+            "Parameter '%s' must be a single finite integer >= %d (and <= %d).",
             name,
-            as.integer(min_val)
+            as.integer(min_val),
+            .Machine$integer.max
         ))
     }
     as.integer(value)
@@ -63,8 +65,11 @@ validate_scalar_int <- function(value, name, min_val = 1L) {
 #' @return Invisible NULL.
 #' @noRd
 validate_numeric_series <- function(x, name, fn_name) {
-    if (!is.numeric(x)) {
-        stop(sprintf("Input '%s' must be a numeric vector.", name))
+    if (!is.numeric(x) || !is.null(dim(x))) {
+        stop(sprintf(
+            "Input '%s' must be a numeric vector (matrices and arrays are not supported).",
+            name
+        ))
     }
     if (any(is.na(x))) {
         stop(sprintf(
@@ -79,6 +84,33 @@ validate_numeric_series <- function(x, name, fn_name) {
             name,
             fn_name
         ))
+    }
+    invisible(NULL)
+}
+
+#' Warn When Unused Arguments Are Passed Through Dots
+#'
+#' @param ... Ellipsis arguments captured from the calling function.
+#' @param fn_name Calling function name for warning messages.
+#' @return Invisible NULL.
+#' @noRd
+warn_unused_dots <- function(..., fn_name) {
+    dots <- list(...)
+    if (length(dots) > 0L) {
+        arg_names <- names(dots)
+        if (is.null(arg_names)) {
+            arg_names <- rep("<unnamed>", length(dots))
+        } else {
+            arg_names[!nzchar(arg_names)] <- "<unnamed>"
+        }
+        warning(
+            sprintf(
+                "Unused argument(s) passed to %s() via '...' were ignored: %s.",
+                fn_name,
+                paste(arg_names, collapse = ", ")
+            ),
+            call. = FALSE
+        )
     }
     invisible(NULL)
 }
@@ -177,4 +209,110 @@ compute_fwer_pvalue <- function(obs_xi, null_dist) {
         },
         numeric(1L)
     )
+}
+
+#' Compute Deterministic MD5 Hash of an R Object
+#'
+#' Uses base \code{tools::md5sum()} on a temporary serialized binary file so no
+#' extra package dependency is required.
+#'
+#' @param obj Any R object.
+#' @return Character scalar MD5 digest.
+#' @noRd
+compute_object_md5 <- function(obj) {
+    tmp_file <- tempfile(pattern = "xiacf_md5_")
+    on.exit(if (file.exists(tmp_file)) unlink(tmp_file), add = TRUE)
+    writeBin(serialize(obj, connection = NULL), tmp_file)
+    unname(tools::md5sum(tmp_file))
+}
+
+#' Atomically Save an RDS File
+#'
+#' Writes to a temporary file in the same directory (without consuming R's RNG
+#' state) and renames it into place to avoid partial/corrupted checkpoints.
+#'
+#' @param object R object to save.
+#' @param file Target file path.
+#' @return Invisible target file path.
+#' @noRd
+save_rds_atomic <- function(object, file) {
+    tmp_file <- tempfile(pattern = ".ckpt_tmp_", tmpdir = dirname(file))
+    on.exit(if (file.exists(tmp_file)) unlink(tmp_file), add = TRUE)
+    saveRDS(object, file = tmp_file)
+    if (!file.rename(tmp_file, file)) {
+        stop(sprintf(
+            "Failed to atomically write checkpoint file '%s'.",
+            file
+        ))
+    }
+    invisible(file)
+}
+
+#' Validate and Initialize Rolling Checkpoint Directory
+#'
+#' Ensures \code{save_dir} is valid and writable, and verifies that any
+#' existing checkpoint metadata matches the current inputs, parameters, and
+#' package version.
+#'
+#' @param save_dir Character scalar path or \code{NULL}.
+#' @param ckpt_meta List of metadata fields describing the current run.
+#' @return Character scalar MD5 hash of \code{ckpt_meta}, or \code{NULL} if
+#'   \code{save_dir} is \code{NULL}.
+#' @noRd
+prepare_checkpoint_dir <- function(save_dir, ckpt_meta) {
+    if (is.null(save_dir)) {
+        return(NULL)
+    }
+    if (
+        !is.character(save_dir) ||
+            length(save_dir) != 1L ||
+            is.na(save_dir) ||
+            !nzchar(trimws(save_dir))
+    ) {
+        stop("Parameter 'save_dir' must be NULL or a single non-empty character path.")
+    }
+
+    if (!dir.exists(save_dir)) {
+        created <- dir.create(save_dir, recursive = TRUE, showWarnings = FALSE)
+        if (!created && !dir.exists(save_dir)) {
+            stop(sprintf(
+                "Failed to create checkpoint directory '%s'.",
+                save_dir
+            ))
+        }
+    }
+
+    meta_file <- file.path(save_dir, "checkpoint_meta.rds")
+    meta_hash <- compute_object_md5(ckpt_meta)
+
+    if (file.exists(meta_file)) {
+        saved_meta <- tryCatch(
+            readRDS(meta_file),
+            error = function(e) {
+                stop(sprintf(
+                    "Failed to read checkpoint metadata '%s': %s. Use a fresh 'save_dir' or remove corrupted checkpoints.",
+                    meta_file,
+                    conditionMessage(e)
+                ))
+            }
+        )
+        if (!identical(saved_meta, ckpt_meta)) {
+            stop(
+                "Checkpoint metadata in 'save_dir' does not match the current data, parameters, or package version. Use a fresh 'save_dir' or remove stale checkpoints before rerunning."
+            )
+        }
+    } else {
+        existing_ckpts <- list.files(
+            save_dir,
+            pattern = "^window_[0-9]+\\.rds$"
+        )
+        if (length(existing_ckpts) > 0L) {
+            stop(
+                "Found existing window checkpoint files in 'save_dir' without a matching 'checkpoint_meta.rds'. Use a fresh 'save_dir' or remove stale checkpoints."
+            )
+        }
+        save_rds_atomic(ckpt_meta, meta_file)
+    }
+
+    meta_hash
 }

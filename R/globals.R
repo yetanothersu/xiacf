@@ -12,5 +12,7 @@ utils::globalVariables(c(
     "i",
     "zero_line",
     "Label",
-    "Pathway"
+    "Pathway",
+    "Ribbon_Min",
+    "Ribbon_Max"
 ))

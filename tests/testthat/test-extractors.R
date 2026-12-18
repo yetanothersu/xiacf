@@ -103,22 +103,22 @@ test_that("extractors enforce anti-p-hacking inheritance and allow precision upg
         "greater than or equal"
     )
 
-    # Overriding max_lag or sig_level via ... is rejected for anti-p-hacking
+    # Overriding max_lag or sig_level via ... is rejected by the inheritance guardrail
     expect_error(
         extract_xi_acf(res_mat, var = "X", max_lag = 5),
-        "post-hoc p-hacking"
+        "guardrail"
     )
     expect_error(
         extract_xi_acf(res_mat, var = "X", sig_level = 0.01),
-        "post-hoc p-hacking"
+        "guardrail"
     )
     expect_error(
         extract_xi_ccf(res_mat, var_x = "X", var_y = "Y", max_lag = 5),
-        "post-hoc p-hacking"
+        "guardrail"
     )
     expect_error(
         extract_xi_ccf(res_mat, var_x = "X", var_y = "Y", sig_level = 0.01),
-        "post-hoc p-hacking"
+        "guardrail"
     )
 
     # Legacy xi_matrix object without max_iter falls back to 100L

@@ -35,11 +35,12 @@ for legacy objects without \code{max_iter}). When provided, must be greater
 than or equal to the parent setting.}
 
 \item{...}{Additional arguments passed to \code{xi_ccf}. Overriding
-\code{max_lag} or \code{sig_level} is explicitly forbidden to prevent
-post-hoc p-hacking.}
+\code{max_lag} or \code{sig_level} is disallowed as a guardrail against
+silently relaxing the parent testing specification.}
 }
 \value{
-An object of class \code{xi_ccf}.
+An S3 object of class \code{xi_ccf}. See \code{\link{xi_ccf}} for
+  the returned structure and column definitions.
 }
 \description{
 Extract Bivariate Xi-CCF from a Multivariate Xi-Matrix
@@ -47,7 +48,16 @@ Extract Bivariate Xi-CCF from a Multivariate Xi-Matrix
 \note{
 This function performs a fresh re-calculation of the surrogate data distribution specifically for the targeted variable pair.
 As a result, the following properties apply:
-1. **Anti p-hacking Parameter Inheritance:** Both \code{max_lag} and \code{sig_level} are strictly inherited from the parent \code{xi_matrix} object and cannot be overridden. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
-2. **FWER Recalibration:** The global threshold is recalibrated for the bivariate case, typically making it less conservative than the multivariate matrix threshold and restoring statistical power for the specific pathway.
+1. **Parameter Inheritance Guardrail:** Both \code{max_lag} and \code{sig_level} are inherited from the parent \code{xi_matrix} object and cannot be overridden via \code{...}. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
+2. **FWER Recalibration and Selective Inference Caveat:** The global threshold is recalibrated for the smaller bivariate family (and further reduced if \code{direction = "x_leads"} is chosen instead of \code{"both"}). Note that recalibrating on a pair or direction chosen *after* inspecting \code{xi_matrix()} results introduces a selective-inference effect and does \emph{not} preserve the overall multivariate FWER; use extraction for detailed follow-up of pathways already identified by \code{xi_matrix()} or pre-specified hypotheses.
 3. **Monte Carlo Variation:** Due to the randomized nature of surrogate data generation, slight numerical variations in thresholds and p-values may occur unless a random seed is explicitly set (e.g., \code{set.seed()}) immediately prior to calling this extraction function.
+}
+\examples{
+\donttest{
+set.seed(42)
+df <- data.frame(X = rnorm(100), Y = rnorm(100))
+mat <- xi_matrix(df, max_lag = 3, n_surr = 399)
+ccf_xy <- extract_xi_ccf(mat, var_x = "X", var_y = "Y")
+print(ccf_xy)
+}
 }

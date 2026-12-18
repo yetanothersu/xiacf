@@ -6,15 +6,24 @@
 #' @param max_lag An integer specifying the maximum positive lag to compute. Default is 10.
 #' @param n_surr An integer specifying the number of MIAAFT surrogate datasets. Default is 399.
 #' @param sig_level A numeric value between 0 and 1 specifying the significance level. Default is 0.05.
+#'   For backward compatibility, values greater than 0.5 (legacy confidence-level convention, e.g., 0.95)
+#'   are automatically converted to \code{1 - sig_level} with a warning.
 #' @param max_iter An integer specifying the maximum iterations for the MIAAFT algorithm. Default is 100.
-#' @param ... Additional arguments.
+#' @param ... Additional arguments (currently ignored; passing unused arguments triggers a warning).
 #'
 #' @details
 #' \strong{MIAAFT Null Hypothesis:} Statistical significance is evaluated against
 #' phase-difference-preserving Multivariate IAAFT (MIAAFT) surrogates
-#' (Schreiber & Schmitz, 2000), preserving each variable's marginal distribution,
-#' auto-spectrum, and pairwise linear cross-spectra while destroying nonlinear
-#' cross-dependence.
+#' (Schreiber & Schmitz, 2000), exactly preserving each variable's empirical
+#' marginal distribution and approximately preserving auto-spectra and pairwise
+#' linear cross-spectra after the final rank-matching step, while destroying
+#' nonlinear cross-dependence. Iterations stop when ranks reach a fixed point,
+#' the relative time-domain change falls below tolerance, or \code{max_iter} is
+#' reached.
+#'
+#' \strong{Stationarity:} Both Chatterjee's \eqn{\xi} and Fourier-based MIAAFT
+#' surrogates assume stationary inputs. Deterministic trends or shared seasonal
+#' cycles should be removed prior to analysis.
 #'
 #' \strong{Dual-Family FWER Control:} Diagonal elements (autocorrelations) are
 #' excluded from the FWER search space. Off-diagonal contemporaneous edges
@@ -40,7 +49,25 @@
 #' the exact analytical expectation over all uniform random tie-breakings of the
 #' leading variable.
 #'
-#' @return An S3 object of class \code{xi_matrix} containing a tidy data frame of pairwise results.
+#' @return An S3 object of class \code{xi_matrix} with components:
+#' \describe{
+#'   \item{data}{A tidy data frame with columns \code{Lead_Var}, \code{Lag_Var},
+#'     \code{Lag}, \code{Xi}, \code{Global_Threshold}, \code{Xi_Excess}
+#'     (\code{pmax(0, Xi - Global_Threshold)}), and \code{P_Value} (all three
+#'     \code{NA} on diagonal self-loops).}
+#'   \item{n, p, max_lag, n_surr, sig_level, max_iter, var_names}{Analysis metadata.}
+#'   \item{data_raw}{Data frame copy of the input matrix used by
+#'     \code{extract_xi_acf()} and \code{extract_xi_ccf()}.}
+#'   \item{null_dist}{List with numeric vectors \code{lag0} and \code{lagged}
+#'     (\code{numeric(0)} when \code{max_lag == 0}).}
+#' }
+#' @examples
+#' \donttest{
+#' set.seed(42)
+#' df <- data.frame(A = rnorm(100), B = rnorm(100))
+#' res <- xi_matrix(df, max_lag = 3, n_surr = 399)
+#' print(res)
+#' }
 #' @importFrom stats var
 #' @export
 xi_matrix <- function(
@@ -51,6 +78,8 @@ xi_matrix <- function(
     max_iter = 100,
     ...
 ) {
+    warn_unused_dots(..., fn_name = "xi_matrix")
+
     # --- Validate sig_level and input arguments ---
     sig_level <- validate_sig_level(sig_level)
 
@@ -85,7 +114,7 @@ xi_matrix <- function(
             "Input 'x' must have at least 2 columns to compute pairwise correlations."
         )
     }
-    if (n < (max_lag + 2L)) {
+    if (n < 2L || max_lag > n - 2L) {
         stop(sprintf(
             "Time series length (%d) is too short for max_lag = %d.",
             n,
@@ -95,7 +124,14 @@ xi_matrix <- function(
 
     var_names <- colnames(x)
     if (is.null(var_names)) {
-        var_names <- paste0("V", 1:p)
+        var_names <- paste0("V", seq_len(p))
+    } else {
+        if (any(is.na(var_names)) || any(!nzchar(trimws(var_names)))) {
+            stop("Column names of 'x' must be non-empty and non-NA.")
+        }
+        if (anyDuplicated(var_names)) {
+            stop("Column names of 'x' must be unique.")
+        }
     }
 
     for (j in 1:p) {
@@ -165,8 +201,8 @@ xi_matrix <- function(
         NA_real_
     }
 
-    # Identify row attributes
-    is_self <- res_df$Lead_Var == res_df$Lag_Var
+    # Identify row attributes by matrix index (never solely by name)
+    is_self <- grid$i == grid$j
     is_lag_zero <- res_df$Lag == 0
 
     # Dynamic threshold assignment (Disable for autocorrelation by setting to NA)

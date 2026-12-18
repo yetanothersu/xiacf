@@ -94,6 +94,18 @@ void generate_single_iaaft_worker(
 // [[Rcpp::export]]
 arma::mat surrogate_iaaft_cpp(const arma::vec& x, int n_surr, int max_iter = 100) {
     const int n = x.n_elem;
+    if (n < 2) {
+        stop("C++ Error: Input 'x' must have at least 2 observations.");
+    }
+    if (!x.is_finite()) {
+        stop("C++ Error: Input 'x' contains non-finite values (NA/NaN/Inf).");
+    }
+    if (n_surr < 1) {
+        stop("C++ Error: 'n_surr' must be >= 1.");
+    }
+    if (max_iter < 1) {
+        stop("C++ Error: 'max_iter' must be >= 1.");
+    }
     arma::mat surrogates(n, n_surr);
 
     // Precompute FFT and sort outside the loop for performance
@@ -269,6 +281,15 @@ void generate_single_miaaft(const arma::mat& X, arma::mat& X_surr, int max_iter)
 //' @noRd
 // [[Rcpp::export]]
 arma::mat miaaft_single_cpp(const arma::mat& X, int max_iter = 100) {
+    if (X.n_rows < 2 || X.n_cols < 2) {
+        stop("C++ Error: Matrix 'X' must have at least 2 rows and 2 columns.");
+    }
+    if (!X.is_finite()) {
+        stop("C++ Error: Matrix 'X' contains non-finite values (NA/NaN/Inf).");
+    }
+    if (max_iter < 1) {
+        stop("C++ Error: 'max_iter' must be >= 1.");
+    }
     arma::mat X_surr(X.n_rows, X.n_cols);
     generate_single_miaaft(X, X_surr, max_iter);
     return X_surr;

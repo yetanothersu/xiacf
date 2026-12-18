@@ -1,17 +1,23 @@
 # inst/CITATION
 
+pkg_year <- if (!is.null(meta$Date) && nzchar(meta$Date)) {
+  sub("-.*", "", meta$Date)
+} else {
+  "2026"
+}
+
 bib <- c(
   bibentry(
     bibtype = "Manual",
     title = paste("xiacf:", meta$Title),
     author = person(given = "Yasunori", family = "Watanabe"),
-    year = format(Sys.Date(), "%Y"),
+    year = pkg_year,
     note = paste("R package version", meta$Version),
     url = "https://github.com/yetanothersu/xiacf",
     doi = "10.5281/zenodo.19247735",
     textVersion = paste0(
       "Watanabe, Y. (",
-      format(Sys.Date(), "%Y"),
+      pkg_year,
       "). xiacf: ",
       meta$Title,
       ".\n",

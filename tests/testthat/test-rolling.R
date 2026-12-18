@@ -14,7 +14,8 @@ test_that("run_rolling_xi_acf works and saves intermediate results", {
         n_cores = 1L,
         save_dir = tmp_dir
     ))
-    expect_length(list.files(tmp_dir, pattern = "\\.rds$"), 3)
+    expect_length(list.files(tmp_dir, pattern = "^window_[0-9]+\\.rds$"), 3)
+    expect_true(file.exists(file.path(tmp_dir, "checkpoint_meta.rds")))
     expect_s3_class(res_initial, "data.frame")
     expect_true("Global_Threshold" %in% names(res_initial))
 })
@@ -133,11 +134,11 @@ test_that("Rolling functions resume from saved checkpoints and preserve variable
         save_dir = tmp_acf
     ))
 
-    # Stamp a sentinel value into window 1 checkpoint to verify resume skips recomputation
+    # Stamp a sentinel value into window 1 checkpoint (preserving valid meta_hash) to verify resume skips recomputation
     ckpt1 <- file.path(tmp_acf, "window_000001.rds")
-    df_ckpt1 <- readRDS(ckpt1)
-    df_ckpt1$Xi[1] <- 0.987654321
-    saveRDS(df_ckpt1, ckpt1)
+    ckpt1_obj <- readRDS(ckpt1)
+    ckpt1_obj$data$Xi[1] <- 0.987654321
+    saveRDS(ckpt1_obj, ckpt1)
 
     res_acf2 <- suppressWarnings(run_rolling_xi_acf(
         x = series_alpha,
@@ -152,6 +153,50 @@ test_that("Rolling functions resume from saved checkpoints and preserve variable
     expect_identical(
         res_acf2[res_acf2$Window_ID != 1, ],
         res_acf1[res_acf1$Window_ID != 1, ]
+    )
+
+    # Mismatched data or parameters in the same save_dir must fail fast (never reuse stale checkpoints)
+    expect_error(
+        suppressWarnings(run_rolling_xi_acf(
+            x = series_alpha + 1,
+            window_size = 50,
+            step_size = 10,
+            max_lag = 2,
+            n_surr = 25,
+            n_cores = 1L,
+            save_dir = tmp_acf
+        )),
+        "does not match"
+    )
+    expect_error(
+        suppressWarnings(run_rolling_xi_acf(
+            x = series_alpha,
+            window_size = 50,
+            step_size = 10,
+            max_lag = 3,
+            n_surr = 25,
+            n_cores = 1L,
+            save_dir = tmp_acf
+        )),
+        "does not match"
+    )
+
+    # Orphaned window_*.rds without checkpoint_meta.rds must fail fast
+    tmp_orphan <- tempfile("xi_roll_orphan")
+    dir.create(tmp_orphan)
+    on.exit(unlink(tmp_orphan, recursive = TRUE), add = TRUE)
+    saveRDS(res_acf1[1:2, ], file.path(tmp_orphan, "window_000001.rds"))
+    expect_error(
+        suppressWarnings(run_rolling_xi_acf(
+            x = series_alpha,
+            window_size = 50,
+            step_size = 10,
+            max_lag = 2,
+            n_surr = 25,
+            n_cores = 1L,
+            save_dir = tmp_orphan
+        )),
+        "without a matching"
     )
 
     # CCF checkpoint resume + variable name preservation (not hardcoded "x"/"y")
@@ -237,4 +282,74 @@ test_that("Rolling functions validate NA/Inf, parameters, surrogate counts, and 
     expect_true(all(res0$Lag == 0L))
     expect_true(all(is.finite(res0$Global_Threshold)))
     expect_true(all(is.finite(res0$P_Value)))
+
+    # Invalid save_dir is rejected
+    expect_error(
+        run_rolling_xi_acf(x, window_size = 30, max_lag = 2, n_surr = 25, save_dir = ""),
+        "save_dir"
+    )
+    expect_error(
+        run_rolling_xi_ccf(x, y, window_size = 30, max_lag = 2, n_surr = 25, save_dir = c("a", "b")),
+        "save_dir"
+    )
+})
+
+test_that("Rolling functions warn on zero-variance skipped windows and preserve empty schema", {
+    x_const <- rep(1.0, 50)
+    y_const <- rep(2.0, 50)
+    t_idx <- seq.Date(as.Date("2025-01-01"), by = "day", length.out = 50)
+
+    # Check explicit skipped-window warning when n_surr = 399 (no surrogate warning)
+    expect_warning(
+        res_empty_acf <- run_rolling_xi_acf(
+            x_const,
+            time_index = t_idx,
+            window_size = 30,
+            step_size = 10,
+            max_lag = 2,
+            n_surr = 399
+        ),
+        "rolling windows skipped"
+    )
+    expect_equal(nrow(res_empty_acf), 0L)
+    expect_identical(
+        colnames(res_empty_acf),
+        c(
+            "Window_ID",
+            "Lag",
+            "Xi",
+            "Global_Threshold",
+            "Xi_Excess",
+            "P_Value",
+            "Window_Start_Time",
+            "Window_End_Time"
+        )
+    )
+    expect_s3_class(res_empty_acf$Window_Start_Time, "Date")
+
+    expect_warning(
+        res_empty_ccf <- run_rolling_xi_ccf(
+            x_const,
+            y_const,
+            window_size = 30,
+            step_size = 10,
+            max_lag = 2,
+            n_surr = 399
+        ),
+        "rolling windows skipped"
+    )
+    expect_equal(nrow(res_empty_ccf), 0L)
+    expect_identical(
+        colnames(res_empty_ccf),
+        c(
+            "Window_ID",
+            "Lead_Var",
+            "Lag_Var",
+            "Lag",
+            "Xi",
+            "Global_Threshold",
+            "Xi_Excess",
+            "P_Value"
+        )
+    )
 })

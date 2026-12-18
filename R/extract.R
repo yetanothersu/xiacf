@@ -11,16 +11,25 @@
 #'   for legacy objects without \code{max_iter}). When provided, must be greater
 #'   than or equal to the parent setting.
 #' @param ... Additional arguments passed to \code{xi_acf}. Overriding
-#'   \code{max_lag} or \code{sig_level} is explicitly forbidden to prevent
-#'   post-hoc p-hacking.
+#'   \code{max_lag} or \code{sig_level} is disallowed as a guardrail against
+#'   silently relaxing the parent testing specification.
 #'
-#' @return An object of class \code{xi_acf}.
+#' @return An S3 object of class \code{xi_acf}. See \code{\link{xi_acf}} for
+#'   the returned structure and column definitions.
 #' @note
 #' This function performs a fresh re-calculation of the surrogate data distribution specifically for the targeted variable.
 #' As a result, the following properties apply:
-#' 1. **Anti p-hacking Parameter Inheritance:** Both \code{max_lag} and \code{sig_level} are strictly inherited from the parent \code{xi_matrix} object and cannot be overridden. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
-#' 2. **FWER Recalibration:** The global threshold is recalibrated for the univariate family (\code{max_lag} tests), typically making it less conservative than the multivariate matrix threshold and restoring statistical power for the specific variable.
+#' 1. **Parameter Inheritance Guardrail:** Both \code{max_lag} and \code{sig_level} are inherited from the parent \code{xi_matrix} object and cannot be overridden via \code{...}. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
+#' 2. **FWER Recalibration and Selective Inference Caveat:** The global threshold is recalibrated for the smaller univariate family (\code{max_lag} tests), which is typically less conservative than the full multivariate matrix threshold. Note that recalibrating on a subset selected *after* inspecting \code{xi_matrix()} results introduces a selective-inference effect and does \emph{not} preserve the overall multivariate FWER across post-hoc selected variables; use extraction for visual follow-up of already-significant pathways or pre-specified hypotheses.
 #' 3. **Monte Carlo Variation:** Due to the randomized nature of surrogate data generation, slight numerical variations in thresholds and p-values may occur unless a random seed is explicitly set (e.g., \code{set.seed()}) immediately prior to calling this extraction function.
+#' @examples
+#' \donttest{
+#' set.seed(42)
+#' df <- data.frame(X = rnorm(100), Y = rnorm(100))
+#' mat <- xi_matrix(df, max_lag = 3, n_surr = 399)
+#' acf_x <- extract_xi_acf(mat, var = "X")
+#' print(acf_x)
+#' }
 #' @export
 extract_xi_acf <- function(obj, var, n_surr = obj$n_surr, max_iter = NULL, ...) {
     if (!inherits(obj, "xi_matrix")) {
@@ -30,7 +39,7 @@ extract_xi_acf <- function(obj, var, n_surr = obj$n_surr, max_iter = NULL, ...) 
     dots <- list(...)
     if (any(c("max_lag", "sig_level") %in% names(dots))) {
         stop(
-            "Cannot override 'max_lag' or 'sig_level' in extract_xi_acf() to prevent post-hoc p-hacking. Call xi_acf() directly if you intend to change the testing specification."
+            "Cannot override 'max_lag' or 'sig_level' in extract_xi_acf(); these parameters are inherited as a guardrail from the parent xi_matrix. Call xi_acf() directly if you intend to change the testing specification."
         )
     }
 
@@ -113,16 +122,25 @@ extract_xi_acf <- function(obj, var, n_surr = obj$n_surr, max_iter = NULL, ...) 
 #'   for legacy objects without \code{max_iter}). When provided, must be greater
 #'   than or equal to the parent setting.
 #' @param ... Additional arguments passed to \code{xi_ccf}. Overriding
-#'   \code{max_lag} or \code{sig_level} is explicitly forbidden to prevent
-#'   post-hoc p-hacking.
+#'   \code{max_lag} or \code{sig_level} is disallowed as a guardrail against
+#'   silently relaxing the parent testing specification.
 #'
-#' @return An object of class \code{xi_ccf}.
+#' @return An S3 object of class \code{xi_ccf}. See \code{\link{xi_ccf}} for
+#'   the returned structure and column definitions.
 #' @note
 #' This function performs a fresh re-calculation of the surrogate data distribution specifically for the targeted variable pair.
 #' As a result, the following properties apply:
-#' 1. **Anti p-hacking Parameter Inheritance:** Both \code{max_lag} and \code{sig_level} are strictly inherited from the parent \code{xi_matrix} object and cannot be overridden. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
-#' 2. **FWER Recalibration:** The global threshold is recalibrated for the bivariate case, typically making it less conservative than the multivariate matrix threshold and restoring statistical power for the specific pathway.
+#' 1. **Parameter Inheritance Guardrail:** Both \code{max_lag} and \code{sig_level} are inherited from the parent \code{xi_matrix} object and cannot be overridden via \code{...}. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
+#' 2. **FWER Recalibration and Selective Inference Caveat:** The global threshold is recalibrated for the smaller bivariate family (and further reduced if \code{direction = "x_leads"} is chosen instead of \code{"both"}). Note that recalibrating on a pair or direction chosen *after* inspecting \code{xi_matrix()} results introduces a selective-inference effect and does \emph{not} preserve the overall multivariate FWER; use extraction for detailed follow-up of pathways already identified by \code{xi_matrix()} or pre-specified hypotheses.
 #' 3. **Monte Carlo Variation:** Due to the randomized nature of surrogate data generation, slight numerical variations in thresholds and p-values may occur unless a random seed is explicitly set (e.g., \code{set.seed()}) immediately prior to calling this extraction function.
+#' @examples
+#' \donttest{
+#' set.seed(42)
+#' df <- data.frame(X = rnorm(100), Y = rnorm(100))
+#' mat <- xi_matrix(df, max_lag = 3, n_surr = 399)
+#' ccf_xy <- extract_xi_ccf(mat, var_x = "X", var_y = "Y")
+#' print(ccf_xy)
+#' }
 #' @export
 extract_xi_ccf <- function(
     obj,
@@ -142,7 +160,7 @@ extract_xi_ccf <- function(
     dots <- list(...)
     if (any(c("max_lag", "sig_level") %in% names(dots))) {
         stop(
-            "Cannot override 'max_lag' or 'sig_level' in extract_xi_ccf() to prevent post-hoc p-hacking. Call xi_ccf() directly if you intend to change the testing specification."
+            "Cannot override 'max_lag' or 'sig_level' in extract_xi_ccf(); these parameters are inherited as a guardrail from the parent xi_matrix. Call xi_ccf() directly if you intend to change the testing specification."
         )
     }
 
