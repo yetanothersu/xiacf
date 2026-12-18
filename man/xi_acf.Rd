@@ -16,16 +16,26 @@ xi_acf(x, max_lag = 10, n_surr = 399, sig_level = 0.05, max_iter = 100, ...)
 
 \item{n_surr}{An integer specifying the number of surrogate datasets to generate. Default is 399.}
 
-\item{sig_level}{A numeric value between 0 and 1 specifying the significance level. Default is 0.05.}
+\item{sig_level}{A numeric value between 0 and 1 specifying the significance level. Default is 0.05.
+For backward compatibility, values greater than 0.5 (legacy confidence-level convention, e.g., 0.95)
+are automatically converted to \code{1 - sig_level} with a warning.}
 
 \item{max_iter}{An integer specifying the maximum iterations for the IAAFT algorithm. Default is 100.}
 
-\item{...}{Additional arguments (currently ignored).}
+\item{...}{Additional arguments (currently ignored; passing unused arguments triggers a warning).}
 }
 \value{
-An object of class \code{xi_acf} containing the empirical ACF,
-  pointwise thresholds, global threshold, FWER-adjusted \code{P_Value},
-  diagnostic null distribution (\code{null_dist}), and metadata.
+An S3 object of class \code{xi_acf} with components:
+\describe{
+  \item{data}{A data frame with columns \code{Lag}, \code{ACF} (linear
+    Pearson ACF), \code{Xi} (empirical Chatterjee's \eqn{\xi}),
+    \code{Pointwise_Threshold}, \code{Global_Threshold}, \code{ACF_CI},
+    \code{Xi_Excess} (\code{pmax(0, Xi - Global_Threshold)}), and
+    \code{P_Value} (FWER-adjusted empirical p-value).}
+  \item{n, max_lag, n_surr, sig_level, max_iter}{Analysis metadata.}
+  \item{null_dist}{List containing numeric vector \code{max_stat} of length
+    \code{n_surr} with the surrogate max-statistic null distribution.}
+}
 }
 \description{
 Compute empirical Xi-ACF and its significance via IAAFT surrogates
@@ -42,9 +52,24 @@ Because the threshold uses the matching rank statistic (handling ties
 conservatively via \eqn{\ge} in the p-value), \code{Xi > Global_Threshold}
 is equivalent to \code{P_Value <= sig_level} whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}.
 
+\strong{Stationarity and IAAFT Convergence:} Both Chatterjee's \eqn{\xi} and
+Fourier-based IAAFT surrogates assume a stationary series. Deterministic
+trends or strong seasonal cycles should be removed (e.g., via differencing
+or seasonal adjustment) prior to analysis. IAAFT iterations stop when ranks
+reach a fixed point, the relative time-domain change falls below tolerance,
+or \code{max_iter} iterations are reached.
+
 \strong{Baseline Linear Reference (\code{ACF_CI}):} \code{ACF_CI} provides
 the pointwise asymptotic white-noise confidence interval
 (\eqn{\pm z_{1-\alpha/2}/\sqrt{n}}) for Pearson's linear autocorrelation as
 a visual reference band only; unlike \code{Global_Threshold}, it is not
 FWER-adjusted for multiple lag comparisons.
+}
+\examples{
+\donttest{
+set.seed(42)
+x <- rnorm(100)
+res <- xi_acf(x, max_lag = 5, n_surr = 399)
+print(res)
+}
 }

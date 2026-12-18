@@ -30,7 +30,8 @@ run_rolling_xi_acf(
 
 \item{n_surr}{An integer specifying the number of IAAFT surrogate datasets. Default is 399.}
 
-\item{sig_level}{A numeric value specifying the significance level (FWER). Default is 0.05.}
+\item{sig_level}{A numeric value specifying the within-window significance level (FWER). Default is 0.05.
+Values greater than 0.5 (legacy confidence-level convention) are converted to \code{1 - sig_level} with a warning.}
 
 \item{max_iter}{An integer specifying the maximum iterations for the IAAFT algorithm. Default is 100.}
 
@@ -38,16 +39,43 @@ run_rolling_xi_acf(
 When \code{NULL} (default), the caller's existing \code{future::plan()} is
 respected without modification. When explicitly provided, \code{n_cores = 1}
 uses \code{future::sequential} and \code{n_cores > 1} temporarily switches
-to \code{future::multisession}, restoring the previous plan on exit.}
+to \code{future::multisession} (capped at \code{future::availableCores()}),
+restoring the previous plan on exit.}
 
-\item{save_dir}{A character string specifying the directory path to save
-intermediate checkpoint files (\code{window_XXXXXX.rds}). If a checkpoint
-file already exists for a window, its cached result is loaded and
-recomputation is skipped.}
+\item{save_dir}{Optional single non-empty character path to save intermediate
+checkpoint files (\code{window_XXXXXX.rds}) alongside a metadata manifest
+(\code{checkpoint_meta.rds}). Cached windows are only resumed when the
+input data, parameters, and package version match; otherwise an error is
+raised to prevent silently reusing stale results.}
 }
 \value{
-A \code{data.frame} containing the rolling window results.
+A \code{data.frame} with columns \code{Window_ID}, \code{Lag},
+  \code{Xi}, \code{Global_Threshold}, \code{Xi_Excess}, \code{P_Value}, and
+  (when \code{time_index} is supplied) \code{Window_Start_Time} and
+  \code{Window_End_Time}.
 }
 \description{
-Rolling Window Analysis for Xi-ACF
+Performs a rolling window univariate Xi-ACF analysis with within-window
+max-statistic FWER control across lags.
+}
+\details{
+\strong{Within-Window FWER Control:} The max-statistic threshold and
+\code{P_Value} control the Family-Wise Error Rate across lags \emph{within
+each individual rolling window}. Multiplicity across multiple rolling
+windows is not adjusted.
+
+\strong{Stationarity and Skipped Windows:} Each window should be
+approximately stationary (detrended / seasonally adjusted as appropriate).
+Windows with zero or non-finite variance are skipped with a warning. If all
+windows are skipped or fail, a zero-row data frame preserving the expected
+column schema is returned.
+}
+\examples{
+\donttest{
+set.seed(42)
+x <- rnorm(120)
+res <- run_rolling_xi_acf(x, window_size = 60, step_size = 30, max_lag = 3, n_surr = 399)
+head(res)
+}
+
 }

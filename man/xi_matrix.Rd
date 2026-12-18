@@ -13,14 +13,27 @@ xi_matrix(x, max_lag = 10, n_surr = 399, sig_level = 0.05, max_iter = 100, ...)
 
 \item{n_surr}{An integer specifying the number of MIAAFT surrogate datasets. Default is 399.}
 
-\item{sig_level}{A numeric value between 0 and 1 specifying the significance level. Default is 0.05.}
+\item{sig_level}{A numeric value between 0 and 1 specifying the significance level. Default is 0.05.
+For backward compatibility, values greater than 0.5 (legacy confidence-level convention, e.g., 0.95)
+are automatically converted to \code{1 - sig_level} with a warning.}
 
 \item{max_iter}{An integer specifying the maximum iterations for the MIAAFT algorithm. Default is 100.}
 
-\item{...}{Additional arguments.}
+\item{...}{Additional arguments (currently ignored; passing unused arguments triggers a warning).}
 }
 \value{
-An S3 object of class \code{xi_matrix} containing a tidy data frame of pairwise results.
+An S3 object of class \code{xi_matrix} with components:
+\describe{
+  \item{data}{A tidy data frame with columns \code{Lead_Var}, \code{Lag_Var},
+    \code{Lag}, \code{Xi}, \code{Global_Threshold}, \code{Xi_Excess}
+    (\code{pmax(0, Xi - Global_Threshold)}), and \code{P_Value} (all three
+    \code{NA} on diagonal self-loops).}
+  \item{n, p, max_lag, n_surr, sig_level, max_iter, var_names}{Analysis metadata.}
+  \item{data_raw}{Data frame copy of the input matrix used by
+    \code{extract_xi_acf()} and \code{extract_xi_ccf()}.}
+  \item{null_dist}{List with numeric vectors \code{lag0} and \code{lagged}
+    (\code{numeric(0)} when \code{max_lag == 0}).}
+}
 }
 \description{
 Computes the pairwise directional Chatterjee's Xi coefficient for a multivariate time series.
@@ -28,9 +41,16 @@ Computes the pairwise directional Chatterjee's Xi coefficient for a multivariate
 \details{
 \strong{MIAAFT Null Hypothesis:} Statistical significance is evaluated against
 phase-difference-preserving Multivariate IAAFT (MIAAFT) surrogates
-(Schreiber & Schmitz, 2000), preserving each variable's marginal distribution,
-auto-spectrum, and pairwise linear cross-spectra while destroying nonlinear
-cross-dependence.
+(Schreiber & Schmitz, 2000), exactly preserving each variable's empirical
+marginal distribution and approximately preserving auto-spectra and pairwise
+linear cross-spectra after the final rank-matching step, while destroying
+nonlinear cross-dependence. Iterations stop when ranks reach a fixed point,
+the relative time-domain change falls below tolerance, or \code{max_iter} is
+reached.
+
+\strong{Stationarity:} Both Chatterjee's \eqn{\xi} and Fourier-based MIAAFT
+surrogates assume stationary inputs. Deterministic trends or shared seasonal
+cycles should be removed prior to analysis.
 
 \strong{Dual-Family FWER Control:} Diagonal elements (autocorrelations) are
 excluded from the FWER search space. Off-diagonal contemporaneous edges
@@ -55,4 +75,12 @@ receive \code{NA} for \code{Global_Threshold}, \code{Xi_Excess}, and \code{P_Val
 Chatterjee's (2021) general tie-aware formula for the lagging variable and
 the exact analytical expectation over all uniform random tie-breakings of the
 leading variable.
+}
+\examples{
+\donttest{
+set.seed(42)
+df <- data.frame(A = rnorm(100), B = rnorm(100))
+res <- xi_matrix(df, max_lag = 3, n_surr = 399)
+print(res)
+}
 }

@@ -24,17 +24,29 @@ xi_ccf(
 
 \item{n_surr}{An integer specifying the number of MIAAFT surrogate datasets. Default is 399.}
 
-\item{sig_level}{A numeric value specifying the significance level (FWER). Default is 0.05.}
+\item{sig_level}{A numeric value specifying the significance level (FWER). Default is 0.05.
+For backward compatibility, values greater than 0.5 (legacy confidence-level convention, e.g., 0.95)
+are automatically converted to \code{1 - sig_level} with a warning.}
 
 \item{max_iter}{An integer specifying the maximum iterations for the MIAAFT algorithm. Default is 100.}
 
 \item{direction}{A character string specifying the testing direction.
 "both" computes X->Y and Y->X. "x_leads" computes only X->Y. Default is "both".}
 
-\item{...}{Additional arguments.}
+\item{...}{Additional arguments (currently ignored; passing unused arguments triggers a warning).}
 }
 \value{
-An S3 object of class \code{xi_ccf}.
+An S3 object of class \code{xi_ccf} with components:
+\describe{
+  \item{data}{A tidy data frame with columns \code{Lead_Var}, \code{Lag_Var},
+    \code{Lag}, \code{Xi}, \code{CCF} (linear Pearson CCF), \code{CCF_CI},
+    \code{Global_Threshold}, \code{Xi_Excess}
+    (\code{pmax(0, Xi - Global_Threshold)}), and \code{P_Value} (family-wise
+    FWER-adjusted empirical p-value).}
+  \item{n, max_lag, n_surr, sig_level, max_iter, direction, x_name, y_name}{Analysis metadata.}
+  \item{null_dist}{List with numeric vectors \code{lag0} and \code{lagged}
+    (\code{numeric(0)} when \code{max_lag == 0}).}
+}
 }
 \description{
 Computes the directional Chatterjee's Xi coefficient between two time series
@@ -43,9 +55,17 @@ across multiple lags, with Family-Wise Error Rate (FWER) control.
 \details{
 \strong{MIAAFT Null Hypothesis:} Statistical significance is evaluated against
 phase-difference-preserving Multivariate IAAFT (MIAAFT) surrogates
-(Schreiber & Schmitz, 2000), which preserve each series' marginal distribution,
-auto-spectrum, and linear cross-spectrum (all lagged linear cross-correlations)
-while destroying higher-order nonlinear dependence.
+(Schreiber & Schmitz, 2000), which exactly preserve each series' empirical
+marginal distribution and approximately preserve the auto-spectra and linear
+cross-spectrum (all lagged linear cross-correlations) after the final
+rank-matching step, while destroying higher-order nonlinear dependence.
+Iterations stop when ranks reach a fixed point, the relative time-domain
+change falls below tolerance, or \code{max_iter} is reached.
+
+\strong{Stationarity:} Both Chatterjee's \eqn{\xi} and Fourier-based MIAAFT
+surrogates assume stationary inputs. Deterministic trends or shared seasonal
+cycles should be removed (e.g., via differencing or seasonal adjustment)
+prior to analysis.
 
 \strong{Dual-Family FWER Control:} To avoid the Lag-0 Masking Effect,
 contemporaneous tests (\code{Lag == 0}) and temporal propagation tests
@@ -76,4 +96,13 @@ Chatterjee's (2021) general tie-aware formula for the response series and the
 exact analytical expectation over all uniform random tie-breakings of the
 predictor series, eliminating autocorrelation-induced tie inflation and
 discrete-response underestimation.
+}
+\examples{
+\donttest{
+set.seed(42)
+x <- rnorm(100)
+y <- c(0, x[-100]^2) + rnorm(100, sd = 0.2)
+res <- xi_ccf(x, y, max_lag = 5, n_surr = 399)
+print(res)
+}
 }
