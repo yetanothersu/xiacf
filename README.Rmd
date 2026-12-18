@@ -160,7 +160,7 @@ rolling_res <- run_rolling_xi_ccf(
   window_size = 50,
   step_size = 10,
   max_lag = 3,
-  n_surr = 199
+  n_surr = 399
 )
 
 head(rolling_res)

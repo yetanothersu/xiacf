@@ -127,3 +127,33 @@ test_that("xi_coefficient safely handles edge cases and large n without overflow
     xi_big <- xiacf::xi_coefficient(x_big, x_big)
     expect_equal(xi_big, 1 - 3 / (5000 + 1), tolerance = 1e-10)
 })
+
+test_that("Finite-sample +1 FWER threshold and p-value helpers are exact and fail-fast", {
+    # Exact tie and floating-point boundary (B = 29, alpha = 1/3 => k = 20)
+    null_dist <- seq_len(29) / 30
+    thr <- xiacf:::compute_fwer_threshold(null_dist, sig_level = 1 / 3)
+    expect_equal(thr, 20 / 30)
+
+    # Strictly above threshold => p = (1 + 9) / 30 = 1/3 <= 1/3
+    expect_lte(xiacf:::compute_fwer_pvalue(thr + 1e-9, null_dist), 1 / 3)
+    # Exactly equal to threshold (tie) => p = (1 + 10) / 30 > 1/3
+    expect_gt(xiacf:::compute_fwer_pvalue(thr, null_dist), 1 / 3)
+
+    # Fail-Fast on NA / non-finite / empty null distributions
+    expect_error(xiacf:::compute_fwer_threshold(c(0.1, NA, 0.2), 0.05), "non-finite")
+    expect_error(xiacf:::compute_fwer_threshold(c(0.1, Inf, 0.2), 0.05), "non-finite")
+    expect_error(xiacf:::compute_fwer_threshold(numeric(0), 0.05), "empty")
+    expect_error(xiacf:::compute_fwer_pvalue(0.5, c(0.1, NA, 0.2)), "non-finite")
+})
+
+test_that("C++ entry points enforce parameter guards", {
+    x <- rnorm(30)
+    y <- rnorm(30)
+
+    expect_error(xiacf:::compute_xi_acf_maxstat_cpp(x, 0L, 10L, 10L), "max_lag")
+    expect_error(xiacf:::compute_xi_acf_maxstat_cpp(x, 2L, 0L, 10L), "n_surr")
+    expect_error(xiacf:::compute_xi_ccf_maxstat_cpp(x, y[1:20], 2L, 10L, 10L, TRUE), "same length")
+    expect_error(xiacf:::compute_xi_ccf_maxstat_cpp(x, y, -1L, 10L, 10L, TRUE), "max_lag")
+    expect_error(xiacf:::compute_xi_matrix_maxstat_cpp(matrix(x, ncol = 1), 2L, 10L, 10L), "at least 2")
+    expect_error(xiacf:::compute_xi_matrix_maxstat_cpp(cbind(x, y), -1L, 10L, 10L), "max_lag")
+})

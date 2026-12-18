@@ -11,6 +11,7 @@ test_that("run_rolling_xi_acf works and saves intermediate results", {
         step_size = 10,
         max_lag = 2,
         n_surr = 20,
+        n_cores = 1L,
         save_dir = tmp_dir
     ))
     expect_length(list.files(tmp_dir, pattern = "\\.rds$"), 3)
@@ -32,7 +33,8 @@ test_that("run_rolling_xi_ccf works sequentially", {
         window_size = window_size,
         step_size = step_size,
         max_lag = max_lag,
-        n_surr = 20
+        n_surr = 20,
+        n_cores = 1L
     ))
 
     expect_s3_class(res, "data.frame")
@@ -70,4 +72,169 @@ test_that("Rolling functions strictly preserve Window_ID for traceability", {
     ))
     expect_true("Window_ID" %in% colnames(res_ccf))
     expect_true(is.numeric(res_ccf$Window_ID))
+    expect_true("P_Value" %in% colnames(res_acf))
+    expect_true("P_Value" %in% colnames(res_ccf))
+})
+
+test_that("Rolling functions respect and restore future::plan() without side effects", {
+    set.seed(42)
+    x <- rnorm(60)
+    y <- rnorm(60)
+
+    old_plan <- future::plan()
+    on.exit(future::plan(old_plan), add = TRUE)
+
+    # With n_cores = NULL, existing sequential plan is left intact
+    future::plan(future::sequential)
+    res1 <- suppressWarnings(run_rolling_xi_acf(
+        x = x,
+        window_size = 40,
+        step_size = 20,
+        max_lag = 2,
+        n_surr = 25,
+        n_cores = NULL
+    ))
+    expect_true(inherits(future::plan(), "sequential"))
+    expect_true(nrow(res1) > 0)
+
+    # With explicit n_cores = 1L, existing plan is restored on exit
+    res2 <- suppressWarnings(run_rolling_xi_ccf(
+        x = x,
+        y = y,
+        window_size = 40,
+        step_size = 20,
+        max_lag = 2,
+        n_surr = 25,
+        n_cores = 1L
+    ))
+    expect_true(inherits(future::plan(), "sequential"))
+    expect_true(nrow(res2) > 0)
+})
+
+test_that("Rolling functions resume from saved checkpoints and preserve variable names", {
+    set.seed(123)
+    series_alpha <- rnorm(70)
+    series_beta <- rnorm(70)
+
+    tmp_acf <- tempfile("xi_roll_resume_acf")
+    tmp_ccf <- tempfile("xi_roll_resume_ccf")
+    dir.create(tmp_acf)
+    dir.create(tmp_ccf)
+    on.exit(unlink(c(tmp_acf, tmp_ccf), recursive = TRUE), add = TRUE)
+
+    # Initial run saves checkpoints
+    res_acf1 <- suppressWarnings(run_rolling_xi_acf(
+        x = series_alpha,
+        window_size = 50,
+        step_size = 10,
+        max_lag = 2,
+        n_surr = 25,
+        n_cores = 1L,
+        save_dir = tmp_acf
+    ))
+
+    # Stamp a sentinel value into window 1 checkpoint to verify resume skips recomputation
+    ckpt1 <- file.path(tmp_acf, "window_000001.rds")
+    df_ckpt1 <- readRDS(ckpt1)
+    df_ckpt1$Xi[1] <- 0.987654321
+    saveRDS(df_ckpt1, ckpt1)
+
+    res_acf2 <- suppressWarnings(run_rolling_xi_acf(
+        x = series_alpha,
+        window_size = 50,
+        step_size = 10,
+        max_lag = 2,
+        n_surr = 25,
+        n_cores = 1L,
+        save_dir = tmp_acf
+    ))
+    expect_equal(res_acf2$Xi[res_acf2$Window_ID == 1 & res_acf2$Lag == 1], 0.987654321)
+    expect_identical(
+        res_acf2[res_acf2$Window_ID != 1, ],
+        res_acf1[res_acf1$Window_ID != 1, ]
+    )
+
+    # CCF checkpoint resume + variable name preservation (not hardcoded "x"/"y")
+    res_ccf1 <- suppressWarnings(run_rolling_xi_ccf(
+        x = series_alpha,
+        y = series_beta,
+        window_size = 50,
+        step_size = 10,
+        max_lag = 2,
+        n_surr = 25,
+        n_cores = 1L,
+        save_dir = tmp_ccf
+    ))
+    expect_true(all(res_ccf1$Lead_Var %in% c("series_alpha", "series_beta")))
+    expect_true(all(res_ccf1$Lag_Var %in% c("series_alpha", "series_beta")))
+
+    res_ccf2 <- suppressWarnings(run_rolling_xi_ccf(
+        x = series_alpha,
+        y = series_beta,
+        window_size = 50,
+        step_size = 10,
+        max_lag = 2,
+        n_surr = 25,
+        n_cores = 1L,
+        save_dir = tmp_ccf
+    ))
+    expect_identical(res_ccf1, res_ccf2)
+})
+
+test_that("Rolling functions validate NA/Inf, parameters, surrogate counts, and max_lag = 0", {
+    set.seed(42)
+    x <- rnorm(60)
+    y <- rnorm(60)
+
+    expect_error(
+        run_rolling_xi_acf(c(x[1:59], NA), window_size = 30, max_lag = 2, n_surr = 25),
+        "NA values"
+    )
+    expect_error(
+        run_rolling_xi_acf(c(x[1:59], Inf), window_size = 30, max_lag = 2, n_surr = 25),
+        "non-finite"
+    )
+    expect_error(
+        run_rolling_xi_acf(x, window_size = 30, max_lag = 0, n_surr = 25),
+        "max_lag"
+    )
+    expect_error(
+        run_rolling_xi_acf(x, window_size = 30, step_size = 0, max_lag = 2, n_surr = 25),
+        "step_size"
+    )
+    expect_error(
+        run_rolling_xi_acf(x, window_size = 30, max_lag = 2, n_surr = 5),
+        "too small"
+    )
+    expect_error(
+        run_rolling_xi_acf(x, window_size = 30, max_lag = 2, n_surr = 25, n_cores = 0),
+        "n_cores"
+    )
+
+    expect_error(
+        run_rolling_xi_ccf(x, c(y[1:59], Inf), window_size = 30, max_lag = 2, n_surr = 25),
+        "non-finite"
+    )
+    expect_error(
+        run_rolling_xi_ccf(x, y, window_size = 30, max_lag = -1, n_surr = 25),
+        "max_lag"
+    )
+    expect_error(
+        run_rolling_xi_ccf(x, y, window_size = 30, max_lag = 2, n_surr = 5),
+        "too small"
+    )
+
+    # max_lag = 0 works cleanly in run_rolling_xi_ccf
+    res0 <- suppressWarnings(run_rolling_xi_ccf(
+        x = x,
+        y = y,
+        window_size = 40,
+        step_size = 20,
+        max_lag = 0,
+        n_surr = 25,
+        n_cores = 1L
+    ))
+    expect_true(all(res0$Lag == 0L))
+    expect_true(all(is.finite(res0$Global_Threshold)))
+    expect_true(all(is.finite(res0$P_Value)))
 })

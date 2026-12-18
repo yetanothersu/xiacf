@@ -11,8 +11,27 @@ NULL
 #' @param max_iter An integer specifying the maximum iterations for the IAAFT algorithm. Default is 100.
 #' @param ... Additional arguments (currently ignored).
 #'
+#' @details
+#' \strong{Finite-Sample (+1 Corrected) FWER Control:} Both \code{Global_Threshold}
+#' and \code{Pointwise_Threshold} are computed as the exact finite-sample order
+#' statistic \eqn{M_{(k)}} with \eqn{k = \lceil (1 - \alpha)(B + 1) \rceil}
+#' (clamped to \eqn{[1, B]}). The \code{P_Value} column reports the FWER-adjusted
+#' global empirical p-value corresponding to \code{Global_Threshold} (not
+#' \code{Pointwise_Threshold}):
+#' \deqn{p = \frac{1 + \sum_{b=1}^{B} \mathbf{1}(M_b \ge \xi_{\mathrm{obs}})}{B + 1}.}
+#' Because the threshold uses the matching rank statistic (handling ties
+#' conservatively via \eqn{\ge} in the p-value), \code{Xi > Global_Threshold}
+#' is equivalent to \code{P_Value <= sig_level} whenever \eqn{B \ge \lceil 1/\alpha \rceil - 1}.
+#'
+#' \strong{Baseline Linear Reference (\code{ACF_CI}):} \code{ACF_CI} provides
+#' the pointwise asymptotic white-noise confidence interval
+#' (\eqn{\pm z_{1-\alpha/2}/\sqrt{n}}) for Pearson's linear autocorrelation as
+#' a visual reference band only; unlike \code{Global_Threshold}, it is not
+#' FWER-adjusted for multiple lag comparisons.
+#'
 #' @return An object of class \code{xi_acf} containing the empirical ACF,
-#'   pointwise thresholds, global threshold, and metadata.
+#'   pointwise thresholds, global threshold, FWER-adjusted \code{P_Value},
+#'   diagnostic null distribution (\code{null_dist}), and metadata.
 #' @export
 xi_acf <- function(
     x,
@@ -22,42 +41,28 @@ xi_acf <- function(
     max_iter = 100,
     ...
 ) {
-    # --- Backward Compatibility Check for sig_level ---
-    if (sig_level <= 0 || sig_level >= 1) {
-        stop("Parameter 'sig_level' must be strictly between 0 and 1.")
-    }
-    if (sig_level > 0.5) {
-        warning(
-            sprintf(
-                "The interpretation of 'sig_level' has changed from Confidence Level to Significance Level. Your input %g has been automatically converted to %g. Please use sig_level = %g in the future.",
-                sig_level,
-                1 - sig_level,
-                1 - sig_level
-            ),
-            call. = FALSE
-        )
-        sig_level <- 1 - sig_level
-    }
+    # --- Validate sig_level and input arguments ---
+    sig_level <- validate_sig_level(sig_level)
+    validate_numeric_series(x, "x", "xi_acf")
 
-    if (!is.numeric(x)) {
-        stop("Input 'x' must be a numeric vector.")
-    }
-    if (any(is.na(x))) {
-        stop(
-            "Input 'x' contains NA values. Please impute or remove them before running xi_acf()."
-        )
-    }
+    max_lag <- validate_scalar_int(max_lag, "max_lag", min_val = 1L)
+    n_surr <- validate_scalar_int(n_surr, "n_surr", min_val = 1L)
+    max_iter <- validate_scalar_int(max_iter, "max_iter", min_val = 1L)
 
     n <- length(x)
-    if (n < (max_lag + 2)) {
+    if (n < (max_lag + 2L)) {
         stop(sprintf(
             "Time series length (%d) is too short for max_lag = %d. Minimum length required is %d.",
             n,
             max_lag,
-            max_lag + 2
+            max_lag + 2L
         ))
     }
-    if (stats::var(x) == 0) {
+    v_x <- stats::var(x)
+    if (is.na(v_x) || !is.finite(v_x)) {
+        stop("Input 'x' has non-finite variance. Xi coefficient cannot be computed.")
+    }
+    if (v_x == 0) {
         stop(
             "Input 'x' has zero variance (constant series). Xi coefficient cannot be computed."
         )
@@ -80,17 +85,19 @@ xi_acf <- function(
         max_iter = as.integer(max_iter)
     )
 
-    pointwise_threshold <- stats::quantile(
+    pointwise_threshold <- as.numeric(apply(
         cpp_res$pointwise_dist,
-        probs = 1 - sig_level,
-        names = FALSE,
-        na.rm = TRUE
-    )
-    global_threshold <- stats::quantile(
+        1L,
+        compute_fwer_threshold,
+        sig_level = sig_level
+    ))
+    global_threshold <- compute_fwer_threshold(
         cpp_res$max_statistic_dist,
-        probs = 1 - sig_level,
-        names = FALSE,
-        na.rm = TRUE
+        sig_level = sig_level
+    )
+    p_values <- compute_fwer_pvalue(
+        cpp_res$xi_empirical,
+        cpp_res$max_statistic_dist
     )
 
     acf_ci <- stats::qnorm(1 - sig_level / 2) / sqrt(n)
@@ -98,13 +105,14 @@ xi_acf <- function(
     df_res <- data.frame(
         Lag = 1:max_lag,
         ACF = acf_vals,
-        Xi = cpp_res$xi_empirical,
+        Xi = as.numeric(cpp_res$xi_empirical),
         Pointwise_Threshold = pointwise_threshold,
         Global_Threshold = rep(global_threshold, max_lag),
         ACF_CI = rep(acf_ci, max_lag)
     )
 
     df_res$Xi_Excess <- pmax(0, df_res$Xi - df_res$Global_Threshold)
+    df_res$P_Value <- p_values
 
     structure(
         list(
@@ -112,7 +120,11 @@ xi_acf <- function(
             n = n,
             max_lag = max_lag,
             n_surr = n_surr,
-            sig_level = sig_level
+            sig_level = sig_level,
+            max_iter = max_iter,
+            null_dist = list(
+                max_stat = as.numeric(cpp_res$max_statistic_dist)
+            )
         ),
         class = "xi_acf"
     )
@@ -128,9 +140,14 @@ print.xi_acf <- function(x, ...) {
     cat(sprintf("Significance Level: %g (FWER controlled)\n", x$sig_level))
     cat("==============================================\n")
 
+    display_cols <- intersect(
+        c("Lag", "Xi", "Global_Threshold", "Xi_Excess", "P_Value"),
+        colnames(x$data)
+    )
     sig_data <- x$data[
-        x$data$Xi_Excess > 0,
-        c("Lag", "Xi", "Global_Threshold", "Xi_Excess")
+        which(x$data$Xi_Excess > 0),
+        display_cols,
+        drop = FALSE
     ]
 
     if (nrow(sig_data) == 0) {
@@ -139,7 +156,7 @@ print.xi_acf <- function(x, ...) {
         )
     } else {
         cat("Significant Lags:\n")
-        print(sig_data, row.names = FALSE)
+        print(sig_data, digits = 4, row.names = FALSE)
     }
     cat("\n")
     invisible(x)

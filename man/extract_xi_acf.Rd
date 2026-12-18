@@ -4,14 +4,26 @@
 \alias{extract_xi_acf}
 \title{Extract Univariate Xi-ACF from a Multivariate Xi-Matrix}
 \usage{
-extract_xi_acf(obj, var, ...)
+extract_xi_acf(obj, var, n_surr = obj$n_surr, max_iter = NULL, ...)
 }
 \arguments{
 \item{obj}{An object of class \code{xi_matrix}.}
 
 \item{var}{A character string specifying the variable name to extract.}
 
-\item{...}{Additional arguments passed to xi_acf.}
+\item{n_surr}{An integer specifying the number of IAAFT surrogate datasets.
+Defaults to the parent \code{xi_matrix} setting (\code{obj$n_surr}). Must
+be greater than or equal to \code{obj$n_surr} to preserve or improve Monte
+Carlo precision.}
+
+\item{max_iter}{An optional integer specifying the maximum IAAFT iterations.
+Defaults to \code{NULL}, which inherits \code{obj$max_iter} (or \code{100L}
+for legacy objects without \code{max_iter}). When provided, must be greater
+than or equal to the parent setting.}
+
+\item{...}{Additional arguments passed to \code{xi_acf}. Overriding
+\code{max_lag} or \code{sig_level} is explicitly forbidden to prevent
+post-hoc p-hacking.}
 }
 \value{
 An object of class \code{xi_acf}.
@@ -20,8 +32,9 @@ An object of class \code{xi_acf}.
 Extract Univariate Xi-ACF from a Multivariate Xi-Matrix
 }
 \note{
-This function performs a fresh re-calculation of the surrogate data distribution specifically for the targeted variables.
-As a result, two differences from the original matrix output should be expected:
-1. **FWER Recalibration:** The global threshold will be recalibrated for the bivariate (or univariate) case, typically making it less conservative and restoring statistical power for the specific pathway.
-2. **Monte Carlo Variation:** Due to the randomized nature of surrogate data generation, slight numerical variations in the thresholds and confidence intervals may occur unless a random seed is explicitly set (e.g., `set.seed()`) immediately prior to calling this extraction function.
+This function performs a fresh re-calculation of the surrogate data distribution specifically for the targeted variable.
+As a result, the following properties apply:
+1. **Anti p-hacking Parameter Inheritance:** Both \code{max_lag} and \code{sig_level} are strictly inherited from the parent \code{xi_matrix} object and cannot be overridden. Precision parameters (\code{n_surr} and \code{max_iter}) may only be kept equal to or increased above the parent setting.
+2. **FWER Recalibration:** The global threshold is recalibrated for the univariate family (\code{max_lag} tests), typically making it less conservative than the multivariate matrix threshold and restoring statistical power for the specific variable.
+3. **Monte Carlo Variation:** Due to the randomized nature of surrogate data generation, slight numerical variations in thresholds and p-values may occur unless a random seed is explicitly set (e.g., \code{set.seed()}) immediately prior to calling this extraction function.
 }

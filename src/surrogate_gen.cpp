@@ -71,6 +71,7 @@ void generate_single_iaaft_worker(
         cx_vec S_matched_f = fft(s_t_matched);
         vec phases = arg(S_matched_f);
         cx_vec S_f_new = X_amp % exp(cx_vec(zeros<vec>(n), phases));
+        S_f_new(0) = X_f(0);
         vec s_t_new = real(ifft(S_f_new));
 
         if (abs(s_t_new - s_t).max() <= tol) {
@@ -143,10 +144,14 @@ void generate_single_miaaft_worker(
     vec temp_col(n);
     cx_vec rot(n);
 
-    // Per-column scale-invariant convergence tolerances
+    // Per-column scale-invariant convergence tolerances and AC amplitude guard
     vec col_tol(p);
+    vec max_ac_amp(p, fill::zeros);
     for (int j = 0; j < p; ++j) {
         col_tol(j) = 1e-6 * std::max(1e-12, abs(X_sorted.col(j)).max());
+        if (n > 1) {
+            max_ac_amp(j) = X_amp.col(j).subvec(1, n - 1).max();
+        }
     }
 
     for (int iter = 0; iter < max_iter; ++iter) {
@@ -178,9 +183,10 @@ void generate_single_miaaft_worker(
             double sum_cos = 0.0;
             double sum_sin = 0.0;
             for (int j = 0; j < p; ++j) {
-                if (X_amp(k, j) <= 0.0) continue;
+                const double amp_eps = 1e-12 * max_ac_amp(j);
+                if (X_amp(k, j) <= amp_eps) continue;
                 const cx_double z = S_matched_f(k, j);
-                if (std::abs(z) <= 0.0) continue;
+                if (std::abs(z) <= amp_eps) continue;
                 const double delta = std::arg(z) - X_phase(k, j);
                 sum_cos += std::cos(delta);
                 sum_sin += std::sin(delta);
@@ -199,10 +205,11 @@ void generate_single_miaaft_worker(
             const int nyq = n / 2;
             double sum_cos = 0.0;
             for (int j = 0; j < p; ++j) {
-                if (X_amp(nyq, j) <= 0.0) continue;
+                const double amp_eps = 1e-12 * max_ac_amp(j);
+                if (X_amp(nyq, j) <= amp_eps) continue;
                 const double re_m = S_matched_f(nyq, j).real();
                 const double re_x = X_f(nyq, j).real();
-                if (re_m == 0.0 || re_x == 0.0) continue;
+                if (std::abs(re_m) <= amp_eps || std::abs(re_x) <= amp_eps) continue;
                 sum_cos += ((re_m > 0.0) == (re_x > 0.0)) ? 1.0 : -1.0;
             }
             rot(nyq) = (sum_cos >= 0.0) ? cx_double(1.0, 0.0) : cx_double(-1.0, 0.0);

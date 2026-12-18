@@ -1,0 +1,17 @@
+{
+  "output": {
+    "filePath": "tmp/xiacf_source.txt",
+    "style": "plain",
+    "showLineNumbers": true
+  },
+  "ignore": {
+    "customPatterns": [
+      "man/**",
+      "src/RcppExports.cpp",
+      "R/RcppExports.R",
+      "README.md",
+      "*.txt",
+      "tmp/**"
+    ]
+  }
+}

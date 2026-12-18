@@ -69,3 +69,77 @@ test_that("xi_matrix properly handles Dual-Family FWER and completely excludes a
     # Thresholds must be distinct due to the Dual-Family separation policy
     expect_true(thresh_lag0 != thresh_lagged)
 })
+
+test_that("xi_matrix handles Inf/NaN, max_lag = 0, and preserves exact (i, j, k) vectorization order", {
+    set.seed(42)
+    df <- data.frame(A = rnorm(40), B = rnorm(40), C = rnorm(40))
+
+    df_inf <- df
+    df_inf$A[1] <- Inf
+    expect_error(xi_matrix(df_inf, max_lag = 2, n_surr = 39), "non-finite")
+
+    df_nan <- df
+    df_nan$B[2] <- NaN
+    expect_error(xi_matrix(df_nan, max_lag = 2, n_surr = 39), "NA values")
+
+    expect_error(xi_matrix(df, max_lag = -1, n_surr = 39), "max_lag")
+
+    # Verify vectorized grid order and exact mapping to xi_emp[i, j, k + 1]
+    set.seed(77)
+    res <- suppressWarnings(xi_matrix(df, max_lag = 2, n_surr = 39))
+    set.seed(77)
+    cpp_direct <- xiacf:::compute_xi_matrix_maxstat_cpp(as.matrix(df), 2L, 39L, 100L)
+
+    vars <- colnames(df)
+    row_idx <- 1L
+    for (i in seq_along(vars)) {
+        for (j in seq_along(vars)) {
+            for (k in 0:2) {
+                expect_identical(res$data$Lead_Var[row_idx], vars[i])
+                expect_identical(res$data$Lag_Var[row_idx], vars[j])
+                expect_identical(res$data$Lag[row_idx], as.integer(k))
+                expect_equal(res$data$Xi[row_idx], cpp_direct$xi_emp[i, j, k + 1L])
+                row_idx <- row_idx + 1L
+            }
+        }
+    }
+
+    # max_lag = 0 works cleanly and stores empty numeric(0) for lagged null
+    res0 <- suppressWarnings(xi_matrix(df, max_lag = 0, n_surr = 39))
+    expect_equal(nrow(res0$data), 3L * 3L)
+    expect_true(all(res0$data$Lag == 0L))
+    expect_identical(res0$null_dist$lagged, numeric(0))
+    off0 <- res0$data[res0$data$Lead_Var != res0$data$Lag_Var, ]
+    diag0 <- res0$data[res0$data$Lead_Var == res0$data$Lag_Var, ]
+    expect_true(all(is.finite(off0$Global_Threshold)))
+    expect_true(all(is.finite(off0$P_Value)))
+    expect_true(all(is.na(diag0$P_Value)))
+})
+
+test_that("xi_matrix 2-column default call emits no warning and matches +1 P_Value rule", {
+    set.seed(123)
+    n <- 80
+    a <- rnorm(n)
+    b <- c(rnorm(1), a[1:(n - 1)]^2 + rnorm(n - 1, sd = 0.2))
+    df2 <- data.frame(A = a, B = b)
+
+    expect_no_warning(res <- xi_matrix(df2))
+    expect_equal(res$max_lag, 10L)
+    expect_equal(res$n_surr, 399L)
+    expect_equal(res$max_iter, 100L)
+    expect_true("P_Value" %in% colnames(res$data))
+    expect_true(is.numeric(res$null_dist$lag0) && is.null(dim(res$null_dist$lag0)))
+    expect_true(is.numeric(res$null_dist$lagged) && is.null(dim(res$null_dist$lagged)))
+
+    off_diag <- res$data[res$data$Lead_Var != res$data$Lag_Var, ]
+    diag_rows <- res$data[res$data$Lead_Var == res$data$Lag_Var, ]
+    expect_true(all(is.na(diag_rows$P_Value)))
+    expect_identical(
+        off_diag$Xi > off_diag$Global_Threshold,
+        off_diag$P_Value <= res$sig_level
+    )
+
+    out_txt <- capture.output(print(res))
+    expect_true(any(grepl("Non-linear Directional Dependencies", out_txt)))
+    expect_true(any(grepl("P_Value", out_txt)))
+})
