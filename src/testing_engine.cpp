@@ -32,6 +32,9 @@ List compute_xi_acf_maxstat_cpp(NumericVector x, int max_lag, int n_surr, int ma
     vec y = as<vec>(x);
     int n = y.n_elem;
 
+    if (!y.is_finite()) {
+        stop("C++ Error: Input 'x' contains non-finite values (NA/NaN/Inf).");
+    }
     if (max_lag < 1) {
         stop("C++ Error: 'max_lag' must be >= 1 for Xi-ACF.");
     }
@@ -41,7 +44,7 @@ List compute_xi_acf_maxstat_cpp(NumericVector x, int max_lag, int n_surr, int ma
     if (max_iter < 1) {
         stop("C++ Error: 'max_iter' must be >= 1.");
     }
-    if (n < max_lag + 2) {
+    if (n < 3 || max_lag > n - 2) {
         stop("C++ Error: Time series length 'n' must be strictly greater than 'max_lag + 1'.");
     }
 
@@ -102,6 +105,9 @@ List compute_xi_ccf_maxstat_cpp(NumericVector x, NumericVector y, int max_lag, i
     if (vx.n_elem != vy.n_elem) {
         stop("C++ Error: Time series 'x' and 'y' must have the same length.");
     }
+    if (!vx.is_finite() || !vy.is_finite()) {
+        stop("C++ Error: Inputs 'x' and 'y' must contain only finite values.");
+    }
     if (max_lag < 0) {
         stop("C++ Error: 'max_lag' must be >= 0 for Xi-CCF.");
     }
@@ -111,7 +117,7 @@ List compute_xi_ccf_maxstat_cpp(NumericVector x, NumericVector y, int max_lag, i
     if (max_iter < 1) {
         stop("C++ Error: 'max_iter' must be >= 1.");
     }
-    if (n < max_lag + 2) {
+    if (n < 2 || max_lag > n - 2) {
         stop("C++ Error: Time series length is too short.");
     }
 
@@ -230,6 +236,9 @@ List compute_xi_matrix_maxstat_cpp(const arma::mat& X, int max_lag, int n_surr, 
     if (p < 2) {
         stop("C++ Error: Matrix 'X' must have at least 2 columns.");
     }
+    if (!X.is_finite()) {
+        stop("C++ Error: Matrix 'X' contains non-finite values (NA/NaN/Inf).");
+    }
     if (max_lag < 0) {
         stop("C++ Error: 'max_lag' must be >= 0 for Xi-Matrix.");
     }
@@ -239,7 +248,7 @@ List compute_xi_matrix_maxstat_cpp(const arma::mat& X, int max_lag, int n_surr, 
     if (max_iter < 1) {
         stop("C++ Error: 'max_iter' must be >= 1.");
     }
-    if (n < max_lag + 2) {
+    if (n < 2 || max_lag > n - 2) {
         stop("C++ Error: Time series length is too short.");
     }
 
