@@ -76,6 +76,7 @@ test_that("deprecated functions issue warnings and function correctly", {
                 max_lag = 2,
                 n_surr = 400,
                 sig_level = 0.95,
+                n_cores = 1L,
                 save_dir = tmp_dir
             ),
             "Confidence Level"
