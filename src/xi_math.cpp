@@ -135,3 +135,8 @@ double xi_coefficient(arma::vec x, arma::vec y) {
 double xi_coefficient_export(NumericVector x, NumericVector y) {
     return xi_coefficient(as<vec>(x), as<vec>(y));
 }
+
+// [[Rcpp::init]]
+void xiacf_init_force_symbols(DllInfo *dll) {
+    R_forceSymbols(dll, TRUE);
+}

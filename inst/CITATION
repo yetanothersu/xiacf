@@ -29,13 +29,13 @@ bib <- c(
   ),
   bibentry(
     bibtype = "Unpublished",
-    title = "Differential diagnosis of nonlinearity: Integrating the BDS omnibus test with chatterjee’s xi for local structural identification",
+    title = "Differential diagnosis of nonlinearity: Integrating the BDS omnibus test with Chatterjee's xi for local structural identification",
     author = person(given = "Yasunori", family = "Watanabe"),
     year = "2026",
     note = "SSRN Preprint",
-    url = "https://ssrn.com/abstract=6829431",
+    url = "https://doi.org/10.2139/ssrn.6829431",
     doi = "10.2139/ssrn.6829431",
-    textVersion = "Watanabe, Y. (2026). Differential diagnosis of nonlinearity: Integrating the BDS omnibus test with chatterjee’s xi for local structural identification. SSRN Preprint. Available at: https://ssrn.com/abstract=6829431",
+    textVersion = "Watanabe, Y. (2026). Differential diagnosis of nonlinearity: Integrating the BDS omnibus test with Chatterjee's xi for local structural identification. SSRN Preprint. https://doi.org/10.2139/ssrn.6829431",
     header = "For the theoretical background and methodology, please also cite:"
   )
 )

@@ -222,3 +222,10 @@ test_that("autoplot methods render cleanly including negative thresholds", {
     expect_s3_class(p_mat, "ggplot")
     expect_no_error(ggplot2::ggplot_build(p_mat))
 })
+
+test_that("Native DLL enforces forceSymbols = TRUE and dynamicLookup = FALSE", {
+    dll <- getLoadedDLLs()[["xiacf"]]
+    expect_false(is.null(dll))
+    expect_false(isTRUE(dll[["dynamicLookup"]]))
+    expect_true(isTRUE(dll[["forceSymbols"]]))
+})

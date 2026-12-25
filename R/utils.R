@@ -316,3 +316,50 @@ prepare_checkpoint_dir <- function(save_dir, ckpt_meta) {
 
     meta_hash
 }
+
+#' Read and Verify a Single Rolling Window Checkpoint
+#'
+#' Loads a cached \code{window_XXXXXX.rds} file and verifies its metadata hash
+#' and payload structure. Raises an error of class
+#' \code{"xiacf_checkpoint_error"} on read failure, corruption, or metadata
+#' mismatch so the caller can fail fast instead of silently skipping the window.
+#'
+#' @param ckpt_file Path to the window checkpoint \code{.rds} file.
+#' @param meta_hash Expected character scalar MD5 hash of the run metadata.
+#' @return The cached window \code{data.frame}.
+#' @noRd
+read_window_checkpoint <- function(ckpt_file, meta_hash) {
+    cached <- tryCatch(
+        readRDS(ckpt_file),
+        error = function(e) {
+            stop(structure(
+                list(
+                    message = sprintf(
+                        "Failed to read checkpoint file '%s': %s. Remove corrupted checkpoints or use a fresh 'save_dir'.",
+                        ckpt_file,
+                        conditionMessage(e)
+                    ),
+                    call = NULL
+                ),
+                class = c("xiacf_checkpoint_error", "error", "condition")
+            ))
+        }
+    )
+    if (
+        !is.list(cached) ||
+            !identical(cached$meta_hash, meta_hash) ||
+            !is.data.frame(cached$data)
+    ) {
+        stop(structure(
+            list(
+                message = sprintf(
+                    "Checkpoint file '%s' does not match current run metadata or is corrupted.",
+                    ckpt_file
+                ),
+                call = NULL
+            ),
+            class = c("xiacf_checkpoint_error", "error", "condition")
+        ))
+    }
+    cached$data
+}

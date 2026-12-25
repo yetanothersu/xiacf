@@ -16,7 +16,7 @@
 #'   When \code{NULL} (default), the caller's existing \code{future::plan()} is
 #'   respected without modification. When explicitly provided, \code{n_cores = 1}
 #'   uses \code{future::sequential} and \code{n_cores > 1} temporarily switches
-#'   to \code{future::multisession} (capped at \code{future::availableCores()}),
+#'   to \code{future::multisession} (capped at \code{parallelly::availableCores()}),
 #'   restoring the previous plan on exit.
 #' @param save_dir Optional single non-empty character path to save intermediate
 #'   checkpoint files (\code{window_XXXXXX.rds}) alongside a metadata manifest
@@ -51,7 +51,8 @@
 #'
 #' @importFrom foreach foreach
 #' @importFrom doFuture registerDoFuture %dofuture%
-#' @importFrom future plan multisession sequential availableCores
+#' @importFrom future plan multisession sequential
+#' @importFrom parallelly availableCores
 #' @importFrom progressr progressor with_progress
 #' @importFrom dplyr bind_rows
 #' @export
@@ -97,7 +98,7 @@ run_rolling_xi_acf <- function(
 
     if (!is.null(n_cores)) {
         n_cores <- validate_scalar_int(n_cores, "n_cores", min_val = 1L)
-        max_cores <- as.integer(future::availableCores())
+        max_cores <- as.integer(parallelly::availableCores())
         if (is.finite(max_cores) && max_cores >= 1L && n_cores > max_cores) {
             warning(
                 sprintf(
@@ -166,6 +167,7 @@ run_rolling_xi_acf <- function(
     fwer_thresh <- compute_fwer_threshold
     fwer_pval <- compute_fwer_pvalue
     atomic_save <- save_rds_atomic
+    read_ckpt <- read_window_checkpoint
 
     run_with_progress <- function() {
         p <- progressr::progressor(steps = num_windows)
@@ -187,18 +189,7 @@ run_rolling_xi_acf <- function(
                     NULL
                 }
                 if (!is.null(ckpt_file) && file.exists(ckpt_file)) {
-                    cached <- readRDS(ckpt_file)
-                    if (
-                        !is.list(cached) ||
-                            !identical(cached$meta_hash, meta_hash) ||
-                            !is.data.frame(cached$data)
-                    ) {
-                        stop(sprintf(
-                            "Checkpoint file '%s' does not match current run metadata or is corrupted.",
-                            ckpt_file
-                        ))
-                    }
-                    return(cached$data)
+                    return(read_ckpt(ckpt_file, meta_hash))
                 }
 
                 idx_start <- starts[i]
@@ -262,6 +253,14 @@ run_rolling_xi_acf <- function(
     new_results_list <- progressr::with_progress(run_with_progress())
 
     # --- Error & Skipped Window Reporting ---
+    ckpt_errors <- Filter(
+        function(res) inherits(res, "xiacf_checkpoint_error"),
+        new_results_list
+    )
+    if (length(ckpt_errors) > 0L) {
+        stop(conditionMessage(ckpt_errors[[1]]), call. = FALSE)
+    }
+
     error_items <- Filter(
         function(res) inherits(res, "error"),
         new_results_list
