@@ -224,6 +224,40 @@ test_that("Rolling functions resume from saved checkpoints and preserve variable
         save_dir = tmp_ccf
     ))
     expect_identical(res_ccf1, res_ccf2)
+
+    # Corrupted individual window checkpoint file must raise an error (not be silently skipped)
+    writeLines("corrupted binary content", file.path(tmp_acf, "window_000001.rds"))
+    expect_error(
+        suppressWarnings(run_rolling_xi_acf(
+            x = series_alpha,
+            window_size = 50,
+            step_size = 10,
+            max_lag = 2,
+            n_surr = 25,
+            n_cores = 1L,
+            save_dir = tmp_acf
+        )),
+        "Failed to read checkpoint file"
+    )
+
+    # Window checkpoint with mismatched per-file meta_hash must also raise an error
+    ckpt_ccf1 <- file.path(tmp_ccf, "window_000001.rds")
+    bad_obj <- readRDS(ckpt_ccf1)
+    bad_obj$meta_hash <- "deadbeef"
+    saveRDS(bad_obj, ckpt_ccf1)
+    expect_error(
+        suppressWarnings(run_rolling_xi_ccf(
+            x = series_alpha,
+            y = series_beta,
+            window_size = 50,
+            step_size = 10,
+            max_lag = 2,
+            n_surr = 25,
+            n_cores = 1L,
+            save_dir = tmp_ccf
+        )),
+        "does not match current run metadata or is corrupted"
+    )
 })
 
 test_that("Rolling functions validate NA/Inf, parameters, surrogate counts, and max_lag = 0", {

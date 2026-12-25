@@ -39,7 +39,7 @@ Values greater than 0.5 (legacy confidence-level convention) are converted to \c
 When \code{NULL} (default), the caller's existing \code{future::plan()} is
 respected without modification. When explicitly provided, \code{n_cores = 1}
 uses \code{future::sequential} and \code{n_cores > 1} temporarily switches
-to \code{future::multisession} (capped at \code{future::availableCores()}),
+to \code{future::multisession} (capped at \code{parallelly::availableCores()}),
 restoring the previous plan on exit.}
 
 \item{save_dir}{Optional single non-empty character path to save intermediate
